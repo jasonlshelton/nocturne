@@ -133,7 +133,7 @@ public class MyLifeConnectorService(
             var treatmentSince = ResumeFrom(
                 request, () => request.Resume.Point(ResumeFamily.Treatments) ?? floor) ?? floor;
 
-            var overallSince = glucoseSince < treatmentSince ? glucoseSince : treatmentSince;
+            var overallSince = TimeBounds.Earlier(glucoseSince, treatmentSince);
             var now = Clock.GetUtcNow().UtcDateTime;
             var until = request.To ?? now;
 
@@ -233,7 +233,7 @@ public class MyLifeConnectorService(
                     activations, config, cancellationToken, "from pump settings");
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
         {
             // A token MyLife has already rejected would otherwise stay cached until its nominal
             // 24-hour expiry, failing every sync in between.

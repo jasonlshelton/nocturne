@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Eversense.Configurations;
 using Nocturne.Connectors.Eversense.Mappers;
 using Nocturne.Connectors.Eversense.Models;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Connectors.Eversense.Services;
@@ -148,7 +149,7 @@ public class EversenseConnectorService
             await PublishRecordTypeAsync(result, activeTypes,
                 records, config, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
         {
             RecordSyncError(result, ex);
         }
@@ -178,13 +179,13 @@ public class EversenseConnectorService
         DateTime from, DateTime? to, DateTime now, DateTime? historyStart)
     {
         var end = to ?? now.AddMinutes(5);
-        var start = Later(from, historyStart);
+        var start = TimeBounds.Later(from, historyStart);
 
         var windows = new List<(DateTime, DateTime)>();
         for (var windowStart = start; windowStart < end; windowStart += HistoryChunk)
         {
             var windowEnd = windowStart + HistoryChunk;
-            windows.Add((windowStart, windowEnd < end ? windowEnd : end));
+            windows.Add((windowStart, TimeBounds.Earlier(windowEnd, end)));
         }
 
         return windows;

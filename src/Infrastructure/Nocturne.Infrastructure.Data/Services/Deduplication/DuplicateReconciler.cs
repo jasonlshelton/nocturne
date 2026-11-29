@@ -879,7 +879,7 @@ public sealed class DuplicateReconciler(
                 batch = await db.ExecuteInTransactionAsync(
                     ct => ReconcileNextBatchAsync(db, batchSize, horizon, ct), ct: cancellationToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 var skipped = await db.ExecuteInTransactionAsync(
                     ct => RecordFailedBatchAsync(db, batchSize, horizon, skipBatchAfterFailures, ex, ct),
@@ -1026,7 +1026,7 @@ public sealed class DuplicateReconciler(
             return 0;
 
         var retained = DateTime.UtcNow - SingletonLinkRetention;
-        var createdBefore = cursor.CreatedAt < retained ? cursor.CreatedAt : retained;
+        var createdBefore = TimeBounds.Earlier(cursor.CreatedAt, retained);
 
         var pruned = 0;
         for (var batchNo = 0; batchNo < maxBatches; batchNo++)

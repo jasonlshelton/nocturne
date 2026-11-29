@@ -1882,7 +1882,7 @@ msgstr "Completed on this day"
 msgid "Due on this day"
 msgstr "Due on this day"
 
-#. 0: formatTrackerAge(event.instance.ageHours)
+#. 0: formatAge(event.instance.ageHours)
 #: src/lib/components/calendar/TrackerPopoverContent.svelte
 msgid "Age: {0}"
 msgstr "Age: {0}"
@@ -1913,12 +1913,10 @@ msgstr "<0/> Copy recovery codes"
 #~ msgid "You must copy your recovery codes before continuing."
 #~ msgstr "You must copy your recovery codes before continuing."
 
-#: src/lib/components/charts/BasalRateTrack.svelte
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 msgid "Last pump sync"
 msgstr "Last pump sync"
 
-#: src/lib/components/charts/BasalRateTrack.svelte
 #: src/lib/components/reports/BasalRateChart.svelte
 msgid "BASAL"
 msgstr "BASAL"
@@ -2697,6 +2695,7 @@ msgstr "Failed to load available connectors"
 msgid "Connector \"{0}\" not found"
 msgstr "Connector \"{0}\" not found"
 
+#: src/lib/components/connectors/ConnectorSetup.svelte
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Failed to load connector configuration"
 msgstr "Failed to load connector configuration"
@@ -8159,7 +8158,8 @@ msgstr "<0/> {0} fat, protein, category..."
 msgid "Failed to load food database"
 msgstr "Failed to load food database"
 
-#: src/routes/(authenticated)/food/food-state.svelte.ts
+#: src/lib/components/treatments/TreatmentFoodSelectorDialog.svelte
+#: src/routes/(authenticated)/food/FoodRow.svelte
 msgid "Failed to update favorite"
 msgstr "Failed to update favorite"
 
@@ -8167,8 +8167,7 @@ msgstr "Failed to update favorite"
 msgid "Food created"
 msgstr "Food created"
 
-#: src/routes/(authenticated)/food/food-state.svelte.ts
-#: src/routes/(authenticated)/food/food-state.svelte.ts
+#: src/routes/(authenticated)/food/Composer.svelte
 msgid "Failed to create food"
 msgstr "Failed to create food"
 
@@ -8176,7 +8175,7 @@ msgstr "Failed to create food"
 msgid "Food updated"
 msgstr "Food updated"
 
-#: src/routes/(authenticated)/food/food-state.svelte.ts
+#: src/routes/(authenticated)/food/InlineEditor.svelte
 msgid "Failed to update food"
 msgstr "Failed to update food"
 
@@ -8185,7 +8184,7 @@ msgid "Food deleted"
 msgstr "Food deleted"
 
 #: src/lib/components/entries/FoodBreakdown.svelte
-#: src/routes/(authenticated)/food/food-state.svelte.ts
+#: src/routes/(authenticated)/food/InlineEditor.svelte
 msgid "Failed to delete food"
 msgstr "Failed to delete food"
 
@@ -8210,11 +8209,11 @@ msgstr "Med GI"
 msgid "High GI"
 msgstr "High GI"
 
-#: src/routes/(authenticated)/food/FoodRow.svelte
+#: src/lib/components/food/FavoriteStar.svelte
 msgid "Remove from favorites"
 msgstr "Remove from favorites"
 
-#: src/routes/(authenticated)/food/FoodRow.svelte
+#: src/lib/components/food/FavoriteStar.svelte
 msgid "Add to favorites"
 msgstr "Add to favorites"
 
@@ -11782,7 +11781,9 @@ msgstr "Add authenticator"
 msgid "Each code can only be used once."
 msgstr "Each code can only be used once."
 
+#. 0: left
 #. 0: remainingRecoveryCodes
+#: src/lib/components/layout/GuestBanner.svelte
 #: src/routes/(authenticated)/settings/account/+page.svelte
 msgid "{0} remaining"
 msgstr "{0} remaining"
@@ -15982,28 +15983,20 @@ msgstr "Failed to save basal injection"
 msgid "Resetting soon"
 msgstr "Resetting soon"
 
-#. 0: hours; 1: minutes
-#: src/lib/components/layout/DemoBanner.svelte
-msgid "Resets in {0}h {1}m"
-msgstr "Resets in {0}h {1}m"
+#~ msgid "Resets in {0}h {1}m"
+#~ msgstr "Resets in {0}h {1}m"
 
-#. 0: minutes
-#: src/lib/components/layout/DemoBanner.svelte
-msgid "Resets in {0}m"
-msgstr "Resets in {0}m"
+#~ msgid "Resets in {0}m"
+#~ msgstr "Resets in {0}m"
 
 #~ msgid "Demo instance with synthetic data"
 #~ msgstr "Demo instance with synthetic data"
 
-#. 0: hours; 1: minutes
-#: src/lib/components/layout/GuestBanner.svelte
-msgid "{0}h {1}m remaining"
-msgstr "{0}h {1}m remaining"
+#~ msgid "{0}h {1}m remaining"
+#~ msgstr "{0}h {1}m remaining"
 
-#. 0: minutes
-#: src/lib/components/layout/GuestBanner.svelte
-msgid "{0}m remaining"
-msgstr "{0}m remaining"
+#~ msgid "{0}m remaining"
+#~ msgstr "{0}m remaining"
 
 #: src/lib/components/layout/NotificationItem.svelte
 msgid "Unread"
@@ -16567,8 +16560,10 @@ msgstr "Revoke this device? It will stop receiving alerts until it re-registers.
 msgid "<0/> Rename"
 msgstr "<0/> Rename"
 
-#~ msgid "<0/> Last seen {0}"
-#~ msgstr "<0/> Last seen {0}"
+#. 0: relativeAge(screen?.lastSeenAt, { now\\: now.current })
+#: src/lib/components/clock/ClockScreenBadge.svelte
+msgid "<0/> Last seen {0}"
+msgstr "<0/> Last seen {0}"
 
 #~ msgid "No connected applications. When you authorize apps to access your data, they will appear here."
 #~ msgstr "No connected applications. When you authorize apps to access your data, they will appear here."
@@ -29127,10 +29122,8 @@ msgstr "No foods yet. Add one to get started."
 msgid "Add the foods you eat regularly with their carb counts. When they are in this list, you can log a meal from anywhere in Nocturne in a few steps."
 msgstr "Add the foods you eat regularly with their carb counts. When they are in this list, you can log a meal from anywhere in Nocturne in a few steps."
 
-#. 0: PAGE_SIZE; 1: state.filteredFoods.length
-#: src/routes/(authenticated)/food/FoodList.svelte
-msgid "Showing {0} of {1}. Scroll or refine the search to see more."
-msgstr "Showing {0} of {1}. Scroll or refine the search to see more."
+#~ msgid "Showing {0} of {1}. Scroll or refine the search to see more."
+#~ msgstr "Showing {0} of {1}. Scroll or refine the search to see more."
 
 #: src/lib/components/trackers/TrackerCompletionDialog.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
@@ -29303,13 +29296,12 @@ msgstr "Create a role with fine-grained permissions for your subject. After savi
 msgid "We could not check that code. Try again."
 msgstr "We could not check that code. Try again."
 
-#: src/lib/components/auth/LoginForm.svelte
-#: src/lib/components/auth/LoginForm.svelte
-msgid "Could not sign you in just now. Try again."
-msgstr "Could not sign you in just now. Try again."
+#~ msgid "Could not sign you in just now. Try again."
+#~ msgstr "Could not sign you in just now. Try again."
 
-#~ msgid "Could not sign you in. Try again."
-#~ msgstr "Could not sign you in. Try again."
+#: src/lib/forms/submit-messages.svelte.ts
+msgid "Could not sign you in. Try again."
+msgstr "Could not sign you in. Try again."
 
 #: src/lib/components/auth/RecoveryCodes.svelte
 msgid "The codes were not copied. Your browser blocked clipboard access. Download them, or write them down and confirm below."
@@ -32804,9 +32796,8 @@ msgstr "Request path"
 msgid "Match type"
 msgstr "Match type"
 
-#: src/routes/(authenticated)/compatibility/+page.svelte
-msgid "Show compatible requests (perfect & minor differences)"
-msgstr "Show compatible requests (perfect & minor differences)"
+#~ msgid "Show compatible requests (perfect & minor differences)"
+#~ msgstr "Show compatible requests (perfect & minor differences)"
 
 #. 0: filteredAnalyses.length; 1: showCompatible ? "" \\: " incompatible"
 #: src/routes/(authenticated)/compatibility/+page.svelte
@@ -33157,13 +33148,11 @@ msgstr "<0/> Access data"
 msgid "Recovery codes"
 msgstr "Recovery codes"
 
-#: src/lib/components/auth/login-dialog.svelte
-msgid "Sign in required"
-msgstr "Sign in required"
+#~ msgid "Sign in required"
+#~ msgstr "Sign in required"
 
-#: src/lib/components/auth/login-dialog.svelte
-msgid "Sign in to continue"
-msgstr "Sign in to continue"
+#~ msgid "Sign in to continue"
+#~ msgstr "Sign in to continue"
 
 #: src/lib/components/calendar/CalendarDayCell.svelte
 msgid "Very high:"
@@ -49189,13 +49178,11 @@ msgstr "Some profile values look like mmol/L"
 msgid "Each value must be greater than zero."
 msgstr "Each value must be greater than zero."
 
-#: src/lib/test-stubs/LoginForm.test-stub.svelte
-msgid "Start sign-in"
-msgstr "Start sign-in"
+#~ msgid "Start sign-in"
+#~ msgstr "Start sign-in"
 
-#: src/lib/test-stubs/LoginForm.test-stub.svelte
-msgid "Fail sign-in"
-msgstr "Fail sign-in"
+#~ msgid "Fail sign-in"
+#~ msgstr "Fail sign-in"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "Stats"
@@ -53362,3 +53349,222 @@ msgstr "You cannot change flag rules in the demo."
 #: src/routes/(authenticated)/settings/teams/[teamId]/+page.svelte
 msgid "You cannot leave a team in the demo."
 msgstr "You cannot leave a team in the demo."
+
+#. 0: shown; 1: foodState.filteredFoods.length
+#: src/routes/(authenticated)/food/FoodList.svelte
+msgid "Showing {0} of {1} foods."
+msgstr "Showing {0} of {1} foods."
+
+#. 0: Math.min(PAGE_SIZE, remaining)
+#: src/routes/(authenticated)/food/FoodList.svelte
+msgid "Show {0} more"
+msgstr "Show {0} more"
+
+#: src/lib/components/alerts/ReplayView.svelte
+#: src/routes/(authenticated)/alerts/+page.svelte
+msgid "Silent"
+msgstr "Silent"
+
+#: src/lib/components/alerts/AlertBanner.svelte
+msgid "<0/> Silent while a higher alert is active"
+msgstr "<0/> Silent while a higher alert is active"
+
+#: src/lib/components/alerts/SupersedesSection.svelte
+msgid "There are no other alerts."
+msgstr "There are no other alerts."
+
+#: src/lib/components/alerts/SupersedesSection.svelte
+msgid "This alert already replaces the alert you are editing, directly or through other alerts."
+msgstr "This alert already replaces the alert you are editing, directly or through other alerts."
+
+#. 0: rule.name; 1: rule.channels.join(", ")
+#: src/lib/components/alerts/SupersedesSection.svelte
+msgid "While this alert is active, {0} sends nothing. This alert does not use some of its channels: {1}."
+msgstr "While this alert is active, {0} sends nothing. This alert does not use some of its channels: {1}."
+
+#: src/lib/components/clock/ClockAlertBand.svelte
+msgid "<0/> Silent"
+msgstr "<0/> Silent"
+
+#: src/lib/components/alerts/HistoryCheck.svelte
+msgid "<0/> A higher alert was active, so it would have stayed silent."
+msgstr "<0/> A higher alert was active, so it would have stayed silent."
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "Alerts this alert replaces"
+msgstr "Alerts this alert replaces"
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "While this alert is active, the alerts you select stay in the list but send nothing. When this alert stops, an alert that is still active sends again."
+msgstr "While this alert is active, the alerts you select stay in the list but send nothing. When this alert stops, an alert that is still active sends again."
+
+#: src/lib/components/clock/ClockScreenBadge.svelte
+msgid "<0/> On now"
+msgstr "<0/> On now"
+
+#: src/lib/components/clock/ClockScreenBadge.svelte
+msgid "<0/> Screen asleep"
+msgstr "<0/> Screen asleep"
+
+#: src/lib/components/clock/ClockScreenBadge.svelte
+msgid "<0/> Not opened yet"
+msgstr "<0/> Not opened yet"
+
+#. 0: names[0]
+#: src/lib/components/people/attention-phrases.svelte.ts
+msgid "Alert: {0}"
+msgstr "Alert: {0}"
+
+#. 0: names.join(", ")
+#: src/lib/components/people/attention-phrases.svelte.ts
+msgid "Alerts: {0}"
+msgstr "Alerts: {0}"
+
+#: src/routes/(authenticated)/compatibility/+page.svelte
+msgid "<0/> Show compatible requests (perfect & minor differences)"
+msgstr "<0/> Show compatible requests (perfect & minor differences)"
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "An alert can have 9 steps at most."
+msgstr "An alert can have 9 steps at most."
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "The last step uses level 9, the highest level."
+msgstr "The last step uses level 9, the highest level."
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a whole number from 1 to 1440."
+msgstr "Use a whole number from 1 to 1440."
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a whole number, 1 or more."
+msgstr "Use a whole number, 1 or more."
+
+#. 0: floor - 1
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a whole number more than {0}."
+msgstr "Use a whole number more than {0}."
+
+#. 0: levelFloor(i) - 1
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Use a level higher than level {0}."
+msgstr "Use a level higher than level {0}."
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Level 0 (every alert)"
+msgstr "Level 0 (every alert)"
+
+#. 0: level
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Level {0}"
+msgstr "Level {0}"
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Send the alert again until someone acknowledges it"
+msgstr "Send the alert again until someone acknowledges it"
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "A whole number from 1 to 1440. A snooze stops the alert from repeating until the snooze ends."
+msgstr "A whole number from 1 to 1440. A snooze stops the alert from repeating until the snooze ends."
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Minutes between alerts"
+msgstr "Minutes between alerts"
+
+#. 0: i + 1
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Remove step {0}"
+msgstr "Remove step {0}"
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "After the alert repeats"
+msgstr "After the alert repeats"
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "times, use"
+msgstr "times, use"
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Each step starts after more repeats, and uses a higher level, than the step before it."
+msgstr "Each step starts after more repeats, and uses a higher level, than the step before it."
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Levels"
+msgstr "Levels"
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "A level tells a channel or a phone how strongly to show the alert. Each step sets a higher level after the alert repeats a number of times."
+msgstr "A level tells a channel or a phone how strongly to show the alert. Each step sets a higher level after the alert repeats a number of times."
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "<0/> Add a step"
+msgstr "<0/> Add a step"
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "The first alert goes to no channel. Set one channel to level 0."
+msgstr "The first alert goes to no channel. Set one channel to level 0."
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "One channel must get the first alert, so the only channel at level 0 stays at level 0."
+msgstr "One channel must get the first alert, so the only channel at level 0 stays at level 0."
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "Channel levels"
+msgstr "Channel levels"
+
+#: src/lib/components/alerts/RepeatSection.svelte
+msgid "A channel gets the alert at its level or a higher level. The first alert is level 0."
+msgstr "A channel gets the alert at its level or a higher level. The first alert is level 0."
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "The repeat settings of this rule are malformed, so they cannot be saved."
+msgstr "The repeat settings of this rule are malformed, so they cannot be saved."
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "The minutes between alerts must be a whole number from 1 to 1440."
+msgstr "The minutes between alerts must be a whole number from 1 to 1440."
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Each repeat step needs a whole number of repeats, 1 or more."
+msgstr "Each repeat step needs a whole number of repeats, 1 or more."
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Each repeat step needs a level from 1 to 9."
+msgstr "Each repeat step needs a level from 1 to 9."
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Each repeat step must start after more repeats than the step before it."
+msgstr "Each repeat step must start after more repeats than the step before it."
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Each repeat step must use a higher level than the step before it."
+msgstr "Each repeat step must use a higher level than the step before it."
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "An alert can have 9 repeat steps at most."
+msgstr "An alert can have 9 repeat steps at most."
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "The repeat settings of this rule have a setting that Nocturne does not know, so they cannot be saved."
+msgstr "The repeat settings of this rule have a setting that Nocturne does not know, so they cannot be saved."
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "The repeat settings of this rule cannot run as set, so the alert does not repeat."
+msgstr "The repeat settings of this rule cannot run as set, so the alert does not repeat."
+
+#: src/lib/components/alerts/conditionIssues.svelte.ts
+msgid "Edit the repeat settings and save the rule."
+msgstr "Edit the repeat settings and save the rule."
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "Repeat"
+msgstr "Repeat"
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "Send the alert again while it is active and no one acknowledges it, and make it stronger as it continues."
+msgstr "Send the alert again while it is active and no one acknowledges it, and make it stronger as it continues."
+
+#. 0: left
+#: src/lib/components/layout/DemoBanner.svelte
+msgid "Resets in {0}"
+msgstr "Resets in {0}"

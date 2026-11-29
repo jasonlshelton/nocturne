@@ -140,6 +140,7 @@ public class AlertsController : ControllerBase
                 .Where(i => i.ResolvedAt == null)
                 .Select(i => AlertSnooze.ActiveUntil(i.SnoozedUntil, now))
                 .Max(),
+            SilencedAt = e.SilencedAt,
             ActiveInstances = e.Instances
                 .Where(i => i.ResolvedAt == null)
                 .Select(i => new ActiveInstanceResponse
@@ -394,7 +395,7 @@ public class AlertsController : ControllerBase
     /// <see cref="SnoozeRequest.Minutes"/> from now. The alert stays active and unacknowledged,
     /// and re-notifies when the snooze lapses if it is still firing. Snoozing again replaces the
     /// window. Returns 409 when the instance is already resolved or has used the rule's
-    /// <c>snooze.maxCount</c> (<see cref="Nocturne.API.Services.Alerts.SmartSnoozeConfig"/>), a count
+    /// <c>snooze.maxCount</c> (docs/alerts/engine-semantics.md §6.5), a count
     /// shared with the sweep's smart-snooze extensions. Also accepts <c>alerts.acknowledge</c>, which
     /// a Nightscout token holding <c>notifications:*:ack</c> carries.
     /// </summary>
@@ -548,6 +549,12 @@ public class ActiveExcursionResponse
     /// when none is snoozed.
     /// </summary>
     public DateTime? SnoozedUntil { get; set; }
+
+    /// <summary>
+    /// Since when nothing is sent for it while a rule that supersedes its rule is open, or null when
+    /// it is not silent (docs/alerts/engine-semantics.md §6.5.6).
+    /// </summary>
+    public DateTime? SilencedAt { get; set; }
 
     public List<ActiveInstanceResponse> ActiveInstances { get; set; } = [];
 

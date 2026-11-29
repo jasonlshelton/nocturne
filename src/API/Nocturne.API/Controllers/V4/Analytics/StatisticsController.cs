@@ -342,6 +342,8 @@ public class StatisticsController : ControllerBase
             request.StartDate is { } start && request.EndDate is { } end
                 ? StatisticsService.WindowDays(start, end)
                 : StatisticsService.ClinicalMinimumDays,
+            request.StartDate?.AsUtc(),
+            request.EndDate?.AsUtc(),
             request.Population,
             request.Config,
             clock.Zone
@@ -1088,8 +1090,7 @@ public class StatisticsController : ControllerBase
         var clamped = HttpContext.IsCallerHistoryClamped();
         if (!clamped && this.RejectDateSpan(startDt, endDt) is { } overlong)
             return overlong;
-        if (endDt > now)
-            endDt = now;
+        endDt = TimeBounds.Earlier(now, endDt);
         if (clamped)
         {
             var windowStart = now - HistoryClamp.Window;
@@ -1211,12 +1212,13 @@ public class ExtendedGlucoseAnalyticsRequest
     public ExtendedAnalysisConfig? Config { get; set; }
 
     /// <summary>
-    /// Start of the window the readings were requested for. With <see cref="EndDate"/> it sets the reliability minimum.
+    /// Start of the window the readings were requested for. With <see cref="EndDate"/> it sets the reliability minimum,
+    /// and the time the sensor was worn is measured over it. Without it, from the first reading.
     /// </summary>
     public DateTime? StartDate { get; set; }
 
     /// <summary>
-    /// End of the window the readings were requested for.
+    /// End of the window the readings were requested for. Without it, to the last reading.
     /// </summary>
     public DateTime? EndDate { get; set; }
 }

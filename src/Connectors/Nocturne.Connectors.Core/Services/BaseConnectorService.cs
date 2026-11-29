@@ -376,7 +376,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
         if (resumePoint is null)
             return null;
 
-        return requested < resumePoint ? requested : resumePoint;
+        return TimeBounds.Earlier(requested, resumePoint);
     }
 
     /// <summary>
@@ -502,7 +502,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     <see cref="InitialSyncFloor"/> and <see cref="HistoryStart"/>, where <c>null</c> is
     ///     unbounded, so one bound alone stands and two leave the start open.
     /// </summary>
-    protected DateTime? FirstSyncStart(TConfig config) => Later(InitialSyncFloor, HistoryStart(config));
+    protected DateTime? FirstSyncStart(TConfig config) => TimeBounds.Later(InitialSyncFloor, HistoryStart(config));
 
     /// <summary>
     ///     <see cref="FirstSyncStart"/> for a source that cannot read from an open start, which
@@ -998,7 +998,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
             return result;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || ConnectorFaults.IsTimeout(ex, cancellationToken))
+        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
         {
             _logger.LogError(
                 ex,

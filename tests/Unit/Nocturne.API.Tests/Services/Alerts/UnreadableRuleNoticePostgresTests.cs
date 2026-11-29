@@ -76,7 +76,7 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
         var validator = new Mock<IAlertRuleConditionValidator>();
         validator
             .Setup(v => v.Validate(It.IsAny<AlertConditionType>(), It.IsAny<string>(), It.IsAny<bool>(),
-                It.IsAny<string?>(), It.IsAny<string?>()))
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<AlertRenotify?>()))
             .Returns([]);
 
         var delivery = new Mock<IAlertDeliveryService>();
@@ -440,7 +440,7 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
     }
 
     private static AlertRuleRetirement Retirement() =>
-        new(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>());
+        new(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>());
 
     private static IRuleScopeClassifier Classifier() =>
         Mock.Of<IRuleScopeClassifier>(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>()) == RuleScopeClass.Low);

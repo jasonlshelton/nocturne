@@ -15,6 +15,11 @@ namespace Nocturne.Core.Models;
 /// clears it; a sync that is not the owner looking passes the stored value. What is stored is
 /// <see cref="ReviewReasonToStore"/>.
 /// </param>
+/// <param name="Supersedes">
+/// The rules this rule silences while its alert is open (docs/alerts/engine-semantics.md §6.5.6);
+/// null keeps the stored relation, and stores none on a new rule.
+/// </param>
+/// <param name="Renotify">The rule's repeat interval and escalation steps, as stored; null stores none.</param>
 public sealed record AlertRuleWrite(
     string Name,
     string? Description,
@@ -30,7 +35,9 @@ public sealed record AlertRuleWrite(
     string ClientConfiguration,
     string? ReviewReason = null,
     string OnUnknown = AlertRuleOnUnknown.Hold,
-    int? GlucoseFreshnessMinutes = null)
+    int? GlucoseFreshnessMinutes = null,
+    IReadOnlyList<Guid>? Supersedes = null,
+    AlertRenotify? Renotify = null)
 {
     /// <summary>The stored rule's values.</summary>
     public static AlertRuleWrite Of(AlertRuleRecord record) => new(
@@ -48,7 +55,9 @@ public sealed record AlertRuleWrite(
         record.Rule.ClientConfiguration,
         record.ReviewReason,
         record.Rule.OnUnknown,
-        record.Rule.GlucoseFreshnessMinutes)
+        record.Rule.GlucoseFreshnessMinutes,
+        record.Rule.Supersedes,
+        record.Rule.Renotify)
     {
         CopiedStandIns = record.Unreadable == AlertRuleUnreadableValues.None
             ? null
@@ -86,14 +95,17 @@ public sealed record AlertRuleWrite(
 
 /// <summary>
 /// A rule to store, with the channels it starts with and the tags that say whose it is. The tags
-/// are set once: <see cref="ManagedBy"/> hands the rule's condition to another feature's sync, and
-/// <see cref="StarterKind"/> lets the setup hub find it again.
+/// are set once: <see cref="ManagedBy"/> hands the rule's condition to another feature's sync,
+/// <see cref="StarterKind"/> lets the setup hub find it again, and <see cref="Preset"/> links it
+/// with the rules of the presets it supersedes or is superseded by
+/// (<see cref="Alerts.AlertPreset.Supersedes"/>).
 /// </summary>
 public sealed record NewAlertRule(
     AlertRuleWrite Rule,
     IReadOnlyList<AlertRuleChannelWrite> Channels,
     string? ManagedBy = null,
-    StarterAlertKind? StarterKind = null);
+    StarterAlertKind? StarterKind = null,
+    string? Preset = null);
 
 /// <summary>
 /// A delivery channel as a writer stores it. Channels are stored in the order given.
@@ -116,6 +128,7 @@ public sealed record NewAlertRule(
 /// <see cref="AlertRuleChannelSnapshot.RecipientSubjectId"/>; null keeps the one stored under the
 /// same type and destination.
 /// </param>
+/// <param name="FromLevel"><see cref="AlertRuleChannelSnapshot.FromLevel"/>.</param>
 public sealed record AlertRuleChannelWrite(
     ChannelType ChannelType,
     string Destination,
@@ -125,7 +138,8 @@ public sealed record AlertRuleChannelWrite(
     string? DestinationLabel = null,
     string? Metadata = null,
     string? Secret = null,
-    bool KeepsStoredSecret = false);
+    bool KeepsStoredSecret = false,
+    int FromLevel = 0);
 
 /// <summary>
 /// The outcome of seeding rules by name: every seeded rule's id by its name, whether it was already

@@ -830,6 +830,7 @@ public static class ServiceRegistrationExtensions
 
         // Demo mode
         services.AddSingleton<IDemoModeService, DemoModeService>();
+        services.AddScoped<DemoReadScope>();
         services.AddSingleton<DemoUISettingsProxy>();
 
         services.AddSingleton<CacheFlights>();
@@ -1063,6 +1064,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IDeviceStatusDecomposer, DeviceStatusDecomposer>();
         services.AddScheduledJob<ApsSnapshotCurvesJob>();
         services.AddScheduledJob<TempBasalOriginCorroborationJob>();
+        services.AddScheduledJob<RefoldCutShortPumpModeSpansJob>();
         services.AddScoped<IActivityDecomposer, ActivityDecomposer>();
         services.AddScoped<IProfileDecomposer, ProfileDecomposer>();
         services.AddScoped<IRawMmolProfileDetector, RawMmolProfileDetector>();
@@ -1206,6 +1208,9 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IAlertAcknowledgementService, AlertAcknowledgementService>();
         services.AddScoped<AlertReceiptService>();
         services.AddScoped<IAlertSnoozeService, AlertSnoozeService>();
+        services.AddScoped<AlertRenotifier>();
+        services.AddScoped<IAlertSupersessionCheck, AlertSupersessionCheck>();
+        services.AddScoped<IAlertRepeatCheck, AlertRepeatCheck>();
         services.AddScoped<IExcursionResolutionHandler, ExcursionResolutionHandler>();
         services.AddScoped<IExcursionOpenedHandler, ExcursionOpenedHandler>();
         services.AddScoped<IEngineAlarmRelay, EngineAlarmRelay>();
@@ -1346,6 +1351,7 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<Nocturne.API.Services.Alerts.Engines.AlertEngineErrors>();
         services.AddSingleton<Nocturne.API.Services.Alerts.Engines.ConditionVersionLog>();
         services.AddSingleton<Nocturne.API.Services.Alerts.Engines.NotTrueRecordingFloor>();
+        services.AddSingleton<ExcursionLifecycle>();
         services.ConfigureOpenTelemetryMeterProvider(metrics =>
             metrics.AddMeter(Nocturne.API.Services.Alerts.Engines.AlertEngineErrors.MeterName));
         services.AddHealthChecks()

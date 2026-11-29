@@ -32,10 +32,24 @@ public class ClockFace
     public DateTime CreatedAt { get; set; }
 
     public DateTime? UpdatedAt { get; set; }
+
+    /// <summary>The newest heartbeat, read to skip one that would change nothing; the owner reads <see cref="ClockFaceListItem.Screen"/>.</summary>
+    [JsonIgnore]
+    public DateTime? LastSeenAt { get; set; }
+
+    /// <summary>The newest heartbeat from a showing page; see <see cref="LastSeenAt"/>.</summary>
+    [JsonIgnore]
+    public DateTime? LastVisibleAt { get; set; }
 }
 
 public class ClockFaceConfig
 {
+    /// <summary>The most elements a face holds across its rows.</summary>
+    public const int MaxElements = 100;
+
+    /// <summary>The most rows a face holds.</summary>
+    public const int MaxRows = 50;
+
     /// <summary>
     /// Rows of elements (implicit row breaks based on element grouping)
     /// </summary>
@@ -57,6 +71,10 @@ public class ClockFaceConfig
             return "rows: each row must be an object with an elements list";
         if (Rows.Any(r => r.Elements.Any(e => e is null)))
             return "rows: each element must be an object";
+        if (Rows.Count > MaxRows)
+            return $"rows: a face holds at most {MaxRows} rows";
+        if (Rows.Sum(r => r.Elements.Count) > MaxElements)
+            return $"rows: a face holds at most {MaxElements} elements";
         return Settings.Validate()
             ?? Rows.SelectMany(r => r.Elements).Select(e => e.Validate()).FirstOrDefault(error => error is not null);
     }
@@ -417,6 +435,8 @@ public class ClockFaceListItem
     public DateTime CreatedAt { get; set; }
 
     public DateTime? UpdatedAt { get; set; }
+
+    public ClockScreenStatus Screen { get; set; } = new();
 }
 
 /// <summary>
@@ -577,4 +597,10 @@ public class ClockAlertDto
 
     /// <summary>When the latest snooze on it lapses, or null when it is not snoozed.</summary>
     public DateTime? SnoozedUntil { get; set; }
+
+    /// <summary>
+    /// Since when it is silent while a rule that supersedes its rule is open, or null when it is not
+    /// (docs/alerts/engine-semantics.md §6.5.6).
+    /// </summary>
+    public DateTime? SilencedAt { get; set; }
 }

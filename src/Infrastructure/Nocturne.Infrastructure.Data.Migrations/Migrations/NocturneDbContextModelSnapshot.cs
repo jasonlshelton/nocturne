@@ -301,6 +301,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("opened_owed_at");
 
+                    b.Property<DateTime?>("RenotifyFrom")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("renotify_from");
+
+                    b.Property<DateTime?>("SilencedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("silenced_at");
+
                     b.Property<DateTime>("StartedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
@@ -434,6 +442,19 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<DateTime?>("RenotifiedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("renotified_at");
+
+                    b.Property<string>("RenotifyCause")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("renotify_cause");
+
+                    b.Property<int>("RenotifyCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("renotify_count");
+
+                    b.Property<int>("RenotifyLevel")
+                        .HasColumnType("integer")
+                        .HasColumnName("renotify_level");
 
                     b.Property<string>("ResolutionReason")
                         .HasMaxLength(32)
@@ -584,6 +605,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("destination_label");
 
+                    b.Property<int>("FromLevel")
+                        .HasColumnType("integer")
+                        .HasColumnName("from_level");
+
                     b.Property<string>("Metadata")
                         .HasColumnType("jsonb")
                         .HasColumnName("metadata");
@@ -705,6 +730,15 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("pre_repair");
 
+                    b.Property<string>("Preset")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("preset");
+
+                    b.Property<string>("Renotify")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("renotify");
+
                     b.Property<string>("ReviewReason")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -729,6 +763,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("starter_kind");
+
+                    b.PrimitiveCollection<List<Guid>>("Supersedes")
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("supersedes");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -1297,6 +1335,14 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<DateTime?>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_seen_at");
+
+                    b.Property<DateTime?>("LastVisibleAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_visible_at");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -8910,6 +8956,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("timestamp");
 
+                    b.Property<string>("UpstreamFingerprint")
+                        .HasColumnType("text")
+                        .HasColumnName("upstream_fingerprint");
+
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
@@ -9632,6 +9682,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("timestamp");
 
+                    b.Property<string>("UpstreamFingerprint")
+                        .HasColumnType("text")
+                        .HasColumnName("upstream_fingerprint");
+
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
@@ -9804,9 +9858,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnName("written_live");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("CorrelationId")
-                        .HasDatabaseName("ix_notes_correlation_id");
 
                     b.HasIndex("Timestamp")
                         .IsDescending()
@@ -10826,6 +10877,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("unsmoothed_mgdl");
 
+                    b.Property<string>("UpstreamFingerprint")
+                        .HasColumnType("text")
+                        .HasColumnName("upstream_fingerprint");
+
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
@@ -10839,9 +10894,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnName("written_live");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("CorrelationId")
-                        .HasDatabaseName("ix_sensor_glucose_correlation_id");
 
                     b.HasIndex("PatientDeviceId")
                         .HasDatabaseName("ix_sensor_glucose_patient_device_id")
@@ -11306,9 +11358,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.HasIndex("ApsSnapshotId")
                         .HasDatabaseName("ix_temp_basals_aps_snapshot_id")
                         .HasFilter("aps_snapshot_id IS NOT NULL");
-
-                    b.HasIndex("CorrelationId")
-                        .HasDatabaseName("ix_temp_basals_correlation_id");
 
                     b.HasIndex("DeviceId")
                         .HasDatabaseName("ix_temp_basals_device_id")

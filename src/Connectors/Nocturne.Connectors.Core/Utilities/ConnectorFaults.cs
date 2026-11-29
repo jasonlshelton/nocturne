@@ -1,12 +1,15 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Core.Utilities;
 
 /// <summary>
-///     The failures a connector survives by skipping what raised them. Anything outside these is a
-///     defect in the connector rather than in what the source sent, and is left to fail the run so it
-///     is seen.
+///     What a connector catch takes. A catch that skips one record, lookup or fetch of the source and
+///     lets the run go on takes a failure of the source (<see cref="IsSourceFailure"/>,
+///     <see cref="IsMalformedRecord"/>); anything else is a defect in the connector and fails the run
+///     so it is seen. A catch that fails or records the whole type or run takes everything but the
+///     caller's cancellation (<see cref="IsNotCallerCancellation"/>).
 /// </summary>
 public static class ConnectorFaults
 {
@@ -25,12 +28,10 @@ public static class ConnectorFaults
             or JsonException;
 
     /// <summary>
-    ///     A request that ran out of time. An HttpClient timeout surfaces as an
-    ///     <see cref="OperationCanceledException"/> while the caller's token is still live; with the
-    ///     token cancelled the same exception is a cancellation the caller asked for.
+    ///     A request that ran out of time; see <see cref="CallerCancellation.IsTimeout"/>.
     /// </summary>
     public static bool IsTimeout(Exception ex, CancellationToken cancellationToken) =>
-        ex is OperationCanceledException && !cancellationToken.IsCancellationRequested;
+        CallerCancellation.IsTimeout(ex, cancellationToken);
 
     /// <summary>
     ///     A source that did not answer usably: unreachable, refused, timed out, or answered with a
@@ -43,6 +44,15 @@ public static class ConnectorFaults
         ex is HttpRequestException or TimeoutException or IOException or InvalidDataException
         || IsTimeout(ex, cancellationToken)
         || IsMalformedRecord(ex);
+
+    /// <summary>
+    ///     Every exception except a cancellation the caller asked for; see
+    ///     <see cref="CallerCancellation.IsNot"/>. Use this for a catch that fails or records the whole
+    ///     type or run. A catch that skips one lookup, page or fetch and lets the run go on uses
+    ///     <see cref="IsSourceFailure"/>, so a defect there is not swallowed.
+    /// </summary>
+    public static bool IsNotCallerCancellation(Exception ex, CancellationToken cancellationToken) =>
+        CallerCancellation.IsNot(ex, cancellationToken);
 
     /// <summary>
     ///     The elements of a vendor array a mapper can map. A <c>null</c> element is a malformed record

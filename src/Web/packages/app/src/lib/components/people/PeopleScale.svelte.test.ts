@@ -32,8 +32,8 @@ vi.mock("$app/navigation", () => ({
   afterNavigate: () => {},
 }));
 
-vi.mock("#lib/utils/poll-while-visible.svelte.js", () => ({
-  pollWhileVisible: (tick: () => void) => {
+vi.mock("#lib/utils/refresh-on-return.svelte.js", () => ({
+  refreshOnVisible: (tick: () => void) => {
     poll.tick = tick;
   },
 }));
@@ -354,6 +354,7 @@ describe.each(RATES)("a 300-person roster at %ix CPU", (rate) => {
       },
       () => slugsShown().indexOf(newlyFlagged.slug) < PEOPLE / 3 + 1
     );
+    await rosterQuiet();
 
     const sorted = flaggedFirstBy(polled, (person) => person.latest?.mgdl ?? 0);
     const rowsBeforeSort = new Set(rows());
@@ -417,6 +418,7 @@ describe.each(RATES)("a 300-person roster at %ix CPU", (rate) => {
       },
       () => slugsShown().indexOf(newlyFlagged.slug) < PEOPLE / 3 + 1
     );
+    await rosterQuiet();
 
     const byTimeInRange = flaggedFirstBy(polled, (person) => crowdIndex(person) % 50);
     const rowsBeforeSort = new Set(rows());

@@ -329,7 +329,7 @@ public static class AuditedBulkDeleteExtensions
 
         List<Guid> written = [.. ids, .. hidden];
         if (typeof(T) == typeof(StateSpanEntity))
-            await context.ReopenSupersededAsync(written, purged: false, ct);
+            await context.ReopenSupersededAsync(written, StateSpanSupersessionExtensions.ReleaseCause.Deleted, ct);
 
         IReadOnlyList<Guid> promoted = recordType is { } type && duplicates == DuplicateDelete.PromoteSurvivor
             ? await DuplicateGroupPrimaries.RepointAwayFromAsync(
@@ -475,6 +475,10 @@ public static class AuditedBulkDeleteExtensions
         List<T> affectedRecords,
         IAuditContext? auditContext) where T : class, IAuditable
     {
+        if (AuditedEntityIds.IsHashed(typeof(T)))
+            throw new InvalidOperationException(
+                $"{typeof(T).Name} audit rows record a keyed hash of the id, which the bulk delete helpers do not write.");
+
         if (auditContext.IsSystemMutation())
             return [];
 

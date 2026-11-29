@@ -145,6 +145,16 @@ public interface IStateSpanRepository
         int following,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The live spans of <paramref name="category"/> stored under any of <paramref name="originalIds"/>, or
+    /// ending at any of <paramref name="endingAt"/> and starting no earlier than the first of them, in one query.
+    /// </summary>
+    Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        CancellationToken cancellationToken = default);
+
     /// <param name="stateSpan">The updated <see cref="StateSpan"/> data.</param>
     /// <returns>The updated <see cref="StateSpan"/>, or <c>null</c> if not found.</returns>
     Task<StateSpan?> UpdateStateSpanAsync(
@@ -173,6 +183,65 @@ public interface IStateSpanRepository
         IReadOnlyCollection<string> ids,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The live <see cref="CutShortPumpModeSpan"/> that starts first, or null. A span ahead of the clock is
+    /// one whose start is more than <paramref name="aheadBy"/> after it arrived.
+    /// </summary>
+    Task<CutShortPumpModeSpan?> GetFirstCutShortPumpSuspensionAsync(
+        TimeSpan aheadBy,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The earliest start of the <see cref="StateSpanCategory.PumpMode"/> / <see cref="PumpModeState.Suspended"/>
+    /// spans the suspension folds opened (<see cref="PumpSuspensionSpanKeys"/>) that start before
+    /// <paramref name="from"/> and are open or end from it on, followed back through each such span, else
+    /// <paramref name="from"/>: none of those spans reaches into a window starting there.
+    /// </summary>
+    Task<DateTime> GetPumpSuspensionWindowStartAsync(DateTime from, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Soft-deletes, in one transaction, each live <see cref="StateSpanCategory.PumpMode"/> /
+    /// <see cref="PumpModeState.Suspended"/> span a suspension fold opened (<see cref="PumpSuspensionSpanKeys"/>)
+    /// for a record dated from <paramref name="from"/> on: a pump snapshot, or the device event of a Pump
+    /// Suspend a treatment was decomposed into. Each delete is attributed to the system, so a fold can open
+    /// the span again under its key. The spans it ended are reopened, to be ended at their first live
+    /// successor, so the fold's span ends them again when it is written again; unlike
+    /// <see cref="DeleteStateSpanAsync"/>, a deleted span's own end does not end them. No other span is deleted.
+    /// </summary>
+    /// <param name="from">The window's start.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The number of spans deleted.</returns>
+    Task<int> ResetPumpSuspensionsAsync(DateTime from, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Gives each live suspension span keyed in <paramref name="opened"/> what the row
+    /// <see cref="ResetPumpSuspensionsAsync"/> deleted under its key held that a fold does not make again:
+    /// the arrival of the record that opened it, where the store dates the span later, and each metadata
+    /// key the span lacks. The deleted row is the latest the system deleted under the key.
+    /// </summary>
+    /// <remarks>
+    /// A span folded again is a new row, which the store dates when it is written, and the pump-mode clock
+    /// judges a span by when the record that opened it arrived; without its arrival, a span the rebuild
+    /// opens reads as arriving then. Metadata is what a user adds to a span, which no fold writes.
+    /// </remarks>
+    /// <param name="opened">The keys of the spans a fold opened, each with when the record that opened it arrived.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The number of spans written.</returns>
+    Task<int> CarryPumpSuspensionsAsync(
+        IReadOnlyDictionary<string, DateTime> opened,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ends each open span <see cref="ResetPumpSuspensionsAsync"/> deletes for <paramref name="from"/> whose
+    /// deleted row (<see cref="CarryPumpSuspensionsAsync"/>) had an end, at that end, so a suspension ended by
+    /// hand with no resume stored stays ended. A span ended at its own start ends nothing, so the spans it
+    /// ended are released and judged in turn.
+    /// </summary>
+    /// <param name="from">The window's start.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The number of spans ended.</returns>
+    Task<int> KeepPumpSuspensionEndsAsync(DateTime from, CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="IV4Repository{T}.RestoreAsync"/>
     /// <remarks>
     /// Refused only when a live span holds the same original id at restore time; nothing prevents one
@@ -197,9 +266,10 @@ public interface IStateSpanRepository
     /// <summary>
     /// Hard-deletes every span written by <paramref name="source"/> and writes <paramref name="stateSpans"/>
     /// in their place in one transaction, as given: no end-at-successor or deduplication of them. A span of
-    /// another source that a purged span ended is reopened. Every span of another source that is open, or
-    /// ended by supersession, is then ended at its first live successor among what is stored after the
-    /// write. For the sample-data seeder's idempotent re-seed only.
+    /// another source that a purged span ended is reopened, whatever end the purged span had of its own, as
+    /// the source is written again. Every span of another source that is open, or ended by supersession, is
+    /// then ended at its first live successor among what is stored after the write, so a span written again
+    /// ends it as before. For the sample-data seeder's idempotent re-seed only.
     /// </summary>
     Task ReplaceBySourceAsync(
         string source,

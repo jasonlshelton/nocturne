@@ -20,6 +20,7 @@
   import { getByIdForEdit as getClockFaceById } from "#lib/api/clockfaces.remote.js";
   import {
     getStarter as getStarterClockFace,
+    list as listClockFaces,
     update as updateClockFace,
   } from "#lib/api/generated/clockFaces.generated.remote.js";
   import {
@@ -60,6 +61,8 @@
     ElementInspector,
   } from "#lib/components/clock-builder/index.js";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
+  import { Now } from "#lib/hooks/now.svelte.js";
 
   // State
   let config = $state<InternalConfig>({ rows: [], settings: {} });
@@ -104,26 +107,23 @@
     faceReadsData(previewConfig) ? previewClockFaceData(dataShapeOf(previewConfig)) : null
   );
   const previewData = $derived(previewQuery?.current ?? null);
-  $effect(() => {
-    const query = previewQuery;
-    if (!browser || !query) return;
-    const interval = setInterval(() => void query.refresh(), 60_000);
-    return () => clearInterval(interval);
-  });
+  refreshOnVisible(
+    () => void previewQuery?.refresh(),
+    60_000,
+    () => previewQuery !== null
+  );
+
+  // Whether a screen is showing this face, refreshed as it changes without any action here.
+  const facesQuery = listClockFaces();
+  const screen = $derived(facesQuery.current?.find((face) => face.id === clockFaceId)?.screen);
+  refreshOnVisible(() => void facesQuery.refresh(), 60_000);
 
   // What the editor may add: a part it may not is disabled with the reason, not refused on save.
   const partsQuery = getClockFaceParts();
   const parts = $derived(partsQuery.current);
 
-  // Time for preview
-  let currentTime = $state(new Date());
-  $effect(() => {
-    if (!browser) return;
-    const interval = setInterval(() => {
-      currentTime = new Date();
-    }, 1000);
-    return () => clearInterval(interval);
-  });
+  const clock = new Now(1000);
+  const currentTime = $derived(new Date(clock.current));
 
   // Keyboard shortcuts for undo/redo
   function handleKeydown(e: KeyboardEvent) {
@@ -533,6 +533,7 @@
     <!-- Header -->
     <ClockBuilderHeader
       clockName={clockName}
+      {screen}
       saving={save.busy}
       saved={save.saved}
       canUndo={history.canUndo}

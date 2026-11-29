@@ -478,6 +478,8 @@ fn held_rule(condition_type: ConditionKind, condition_params: Value) -> Rule {
         on_unknown: OnUnknown::Hold,
         glucose_freshness: DEFAULT_GLUCOSE_FRESHNESS,
         enabled_at: None,
+        supersedes: Vec::new(),
+        renotify: None,
     }
 }
 
@@ -1176,6 +1178,7 @@ fn tracker_restore_without_hysteresis_start_adopts_updated_at() {
             hysteresis_started_at: None,
             awaiting_rearm: false,
             held_since: None,
+            lifecycle: Default::default(),
         },
     );
     assert_eq!(
@@ -1201,6 +1204,7 @@ fn tracker_close_elapsed_hysteresis_closes_once_the_window_has_elapsed() {
             hysteresis_started_at: Some(at(40)),
             awaiting_rearm: false,
             held_since: None,
+            lifecycle: Default::default(),
         },
     );
 
@@ -1358,6 +1362,8 @@ fn relapsing_low_rule() -> Rule {
         on_unknown: OnUnknown::Hold,
         glucose_freshness: DEFAULT_GLUCOSE_FRESHNESS,
         enabled_at: None,
+        supersedes: Vec::new(),
+        renotify: None,
     }
 }
 
@@ -1822,6 +1828,7 @@ fn a_restored_last_ordinal_below_the_active_one_is_raised_to_it() {
             hysteresis_started_at: None,
             awaiting_rearm: false,
             held_since: None,
+            lifecycle: Default::default(),
         },
     );
     let _ = tracker.force_close(rule_id(), CloseReason::Manual, at(1));
@@ -1842,6 +1849,7 @@ fn tracker_excursion_ordinal_saturates() {
             hysteresis_started_at: None,
             awaiting_rearm: false,
             held_since: None,
+            lifecycle: Default::default(),
         },
     );
     let t = tracker.process_evaluation(rule_id(), true, false, at(1));
@@ -1914,6 +1922,7 @@ fn a_hysteresis_close_leaves_the_rule_armed() {
         hysteresis_started_at: Some(at(0)),
         awaiting_rearm: true,
         held_since: None,
+        lifecycle: Default::default(),
     };
     let mut by_evaluation = ExcursionTracker::new();
     by_evaluation.restore_state(rule_id(), restored());

@@ -374,25 +374,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// Clears the upstream fingerprint of rows decomposed with no connector publish under way, per
-    /// <see cref="UpstreamFingerprintScope"/>.
-    /// </summary>
-    private static IDisposable? OpenRestatedScope(IEnumerable<Treatment> treatments)
-    {
-        if (UpstreamFingerprintScope.IsOpen)
-            return null;
-
-        var cleared = new Dictionary<(string? Source, string LegacyId), string?>();
-        foreach (var treatment in treatments)
-        {
-            if (treatment.Id is { Length: > 0 } id)
-                cleared[(treatment.DataSource, id)] = null;
-        }
-
-        return UpstreamFingerprintScope.Open(cleared);
-    }
-
-    /// <summary>
     /// The treatment tables, for <see cref="DecomposerBase.PlanStoredIdentitiesAsync"/>. Write-back
     /// sends a treatment under <see cref="MongoObjectId.Coerce"/> of its key, so a uuid-shaped
     /// legacy id comes back as its prefix and any other non-ObjectId one as its hash; earlier
@@ -615,12 +596,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// A Temp Basal with no duration ends where it starts: Nightscout reads one as a cancel, which
     /// ends the temp before it and delivers nothing.
     /// </summary>
-    internal static V4Models.TempBasal MapToTempBasal(Treatment treatment, Guid? correlationId)
+    internal static V4Models.TempBasal MapToTempBasal(
+        Treatment treatment, Guid? correlationId, V4Models.TempBasal? stored = null)
     {
         var startTimestamp = treatment.Mills.ToUtcDateTime();
         var durationMs = (treatment.DurationInMilliseconds ?? (long?)((treatment.Duration ?? 0) * 60 * 1000)) ?? 0;
         var percent = treatment.Absolute is null ? treatment.Percent : null;
-        var (origin, evidence) = MapTempBasalOrigin(treatment);
+        var (origin, evidence) = MapTempBasalOrigin(treatment, stored);
 
         return new V4Models.TempBasal
         {
@@ -651,12 +633,23 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         };
     }
 
-    private static (V4Models.TempBasalOrigin, V4Models.TempBasalOriginEvidence) MapTempBasalOrigin(Treatment treatment)
+    private static (V4Models.TempBasalOrigin, V4Models.TempBasalOriginEvidence) MapTempBasalOrigin(
+        Treatment treatment, V4Models.TempBasal? stored)
     {
         const V4Models.TempBasalOriginEvidence reported = V4Models.TempBasalOriginEvidence.Reported;
 
-        if (string.Equals(treatment.Reason, "suspend", StringComparison.OrdinalIgnoreCase))
-            return (V4Models.TempBasalOrigin.Suspended, reported);
+        if (TempBasalUploadedFields.IsSuspendReason(treatment.Reason))
+        {
+            // A suspend reason the stored row kept comes back with every re-send and edit, so only an origin
+            // an edit names against it is a statement.
+            return stored is not null
+                && TempBasalUploadedFields.KeptSuspendReason(stored)
+                && TryEchoedOrigin(treatment, out var named, out var namedEvidence)
+                && named != stored.Origin
+                && IsReportedEvidence(namedEvidence)
+                    ? (named, reported)
+                    : (V4Models.TempBasalOrigin.Suspended, reported);
+        }
 
         if (treatment.Automatic is { } automatic)
             return (automatic ? V4Models.TempBasalOrigin.Algorithm : V4Models.TempBasalOrigin.Manual, reported);
@@ -664,8 +657,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         // An edit echoes the stored origin back next to the field it changes. An echoed default is
         // not a statement, or the edit would lock it in.
         if (TryEchoedOrigin(treatment, out var origin, out var echoedEvidence)
-            && (echoedEvidence is null
-                || string.Equals(echoedEvidence, nameof(V4Models.TempBasalOriginEvidence.Reported), StringComparison.OrdinalIgnoreCase)))
+            && IsReportedEvidence(echoedEvidence))
             return (origin, reported);
 
         if (treatment.BolusType is "PUMP_SUSPEND" or "EMULATED_PUMP_SUSPEND")
@@ -674,6 +666,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return (V4Models.TempBasalOriginProvenance.UploaderDefault(treatment.EnteredBy, UploadedAppFields.AppOf(treatment)),
             V4Models.TempBasalOriginEvidence.Uploader);
     }
+
+    private static bool IsReportedEvidence(string? evidence) =>
+        evidence is null
+        || string.Equals(evidence, nameof(V4Models.TempBasalOriginEvidence.Reported), StringComparison.OrdinalIgnoreCase);
 
     private static bool TryEchoedOrigin(Treatment treatment, out V4Models.TempBasalOrigin origin, out string? evidence)
     {
@@ -696,12 +692,47 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// What an edit echoes back of the stored row, settled for a PUT, a PATCH and a batch alike: the rate
-    /// the edit did not change, and the origin as <see cref="SettleEchoedTempBasalOrigin"/> reads it.
+    /// the edit did not change, the scheduled rate and device it does not state, and the origin as
+    /// <see cref="SettleEchoedTempBasalOrigin"/> reads it. An origin an edit reports in place of the
+    /// stored one restates the kept <c>reason</c> and <c>automatic</c> flag to agree with it.
     /// </summary>
     internal static void SettleAgainstStored(V4Models.TempBasal model, Treatment treatment, V4Models.TempBasal? stored)
     {
         RelativeTempBasalRates.ForgetEchoedRate(model, stored);
+        KeepStoredScheduledRate(model, stored);
+        KeepStoredDevice(model, treatment, stored);
         SettleEchoedTempBasalOrigin(model, treatment, stored);
+        if (stored is not null
+            && model.OriginEvidence is V4Models.TempBasalOriginEvidence.Reported
+            && model.Origin != stored.Origin)
+            model.AdditionalProperties = TempBasalUploadedFields.Restate(model.AdditionalProperties, model.Origin);
+    }
+
+    /// <summary>
+    /// An absolute temp basal carries no scheduled rate, which only a percent states, so an edit that keeps
+    /// the start keeps the stored one. A moved start is in force under another schedule.
+    /// </summary>
+    private static void KeepStoredScheduledRate(V4Models.TempBasal model, V4Models.TempBasal? stored)
+    {
+        if (stored is { ScheduledRate: { } scheduled }
+            && model is { Percent: null, ScheduledRate: null }
+            && model.StartMills == stored.StartMills)
+            model.ScheduledRate = scheduled;
+    }
+
+    /// <summary>
+    /// A V4 client's row serves its app as <c>enteredBy</c>, which <see cref="UploadedDevice"/> reads before the
+    /// <c>device</c> beside it, so an edit that echoes both names the app. It names a device only by sending
+    /// a different <c>enteredBy</c> or a <c>device</c>. An uploader's row stores the <c>enteredBy</c> it served as
+    /// its device, so its re-upload is no echo.
+    /// </summary>
+    private static void KeepStoredDevice(V4Models.TempBasal model, Treatment treatment, V4Models.TempBasal? stored)
+    {
+        if (stored is not null
+            && treatment.EnteredBy is { Length: > 0 } enteredBy
+            && enteredBy == TempBasalUploadedFields.ServedEnteredBy(stored)
+            && stored.Device != enteredBy)
+            model.Device = UploadedAppFields.DeviceOf(treatment) ?? stored.Device;
     }
 
     /// <summary>
@@ -1358,7 +1389,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         foreach (var treatment in treatments)
             NormalizeIdentity(treatment);
         var echoes = await PointAtStoredTreatmentsAsync(treatments, ct);
-        using var restated = OpenRestatedScope(treatments);
+        using var restated = OpenRestatedScope(treatments.Select(t => (t.DataSource, t.Id)));
 
         var stored = await LoadStoredAsync(treatments.Select(t => t.Id), ct);
         var storedCorrelations = stored.CorrelationIds();
@@ -1890,6 +1921,56 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 StateSpanCategory.PumpMode, at.Min(), at.Max(), [null], SuspensionSuccessorReach, ct));
     }
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
+        DateTime from, DateTime? storedAfter, int count, CancellationToken ct = default) =>
+        _deviceEventRepository.GetDecomposedArrivalsAsync(from, storedAfter, FoldedEventTypes, count, ct);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Each stored event is projected back to the treatment it was decomposed from, under the legacy id
+    /// its span is keyed to, and arrives when its device event was stored.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+        IReadOnlyCollection<Guid> deviceEventIds, CancellationToken ct = default)
+    {
+        var stored = (await _deviceEventRepository.GetByIdsAsync(deviceEventIds, ct)).Where(IsFolded).ToList();
+        if (stored.Count == 0)
+            return new Dictionary<string, DateTime>();
+
+        var events = new List<(BatchTreatment Treatment, DeviceEventType Type)>(stored.Count);
+        var arrivals = new Dictionary<int, DateTime>(stored.Count);
+        foreach (var (deviceEvent, index) in stored.Select((e, i) => (e, i)))
+        {
+            var treatment = LegacyTreatmentTables.ProjectDeviceEvent(deviceEvent);
+            treatment.Id = deviceEvent.LegacyId;
+            events.Add((new BatchTreatment(index, treatment, ClassifyTreatment(treatment), deviceEvent.CorrelationId!.Value),
+                deviceEvent.EventType));
+            arrivals[index] = deviceEvent.CreatedAt;
+        }
+
+        var result = new TreatmentDecomposition();
+        var sources = new Dictionary<StateSpan, BatchTreatment>(ReferenceEqualityComparer.Instance);
+        var spans = await PreloadSpansAsync(events, arrivals, ct);
+        FoldPumpSuspensions(events, arrivals, spans, sources);
+        foreach (var (span, source) in sources)
+            result.SpanOwners[span] = source.CorrelationId;
+        await spans.WriteAsync(_stateSpanService, result, result.SpanOwners, ct);
+        return spans.OpenedArrivals();
+    }
+
+    private static readonly DeviceEventType[] FoldedEventTypes = [DeviceEventType.PumpSuspend, DeviceEventType.PumpResume];
+
+    /// <summary>
+    /// Whether the suspension fold read <paramref name="deviceEvent"/>: a suspend or resume a treatment was
+    /// decomposed into, which carries the treatment's correlation id and legacy id. A connector writes its
+    /// device events with neither, and no fold reads them.
+    /// </summary>
+    private static bool IsFolded(V4Models.DeviceEvent deviceEvent) =>
+        FoldedEventTypes.Contains(deviceEvent.EventType)
+        && deviceEvent.CorrelationId is not null
+        && !string.IsNullOrEmpty(deviceEvent.LegacyId);
+
     /// <summary>How many pump-mode spans after the batch's window the suspension fold reads.</summary>
     private const int SuspensionSuccessorReach = 10;
 
@@ -1963,8 +2044,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         V4Models.TempBasal? tempBasal = null;
         if (c.WritesTempBasal)
         {
-            tempBasal = Attributed(Mapped(() => MapToTempBasal(treatment, correlationId)), stored.TempBasals, (m, d) => m.DeviceId = d);
-            SettleAgainstStored(tempBasal, treatment, StoredUnder(stored.TempBasals, id));
+            var storedTempBasal = StoredUnder(stored.TempBasals, id);
+            tempBasal = Attributed(Mapped(() => MapToTempBasal(treatment, correlationId, storedTempBasal)), stored.TempBasals, (m, d) => m.DeviceId = d);
+            SettleAgainstStored(tempBasal, treatment, storedTempBasal);
         }
 
         var activation = c.IsProfileSwitch
@@ -2133,30 +2215,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (lines.Count == 0)
             return;
 
-        try
-        {
-            await _treatmentFoodService.AddManyAsync(lines, ct);
-        }
-        catch (DbUpdateException ex) when (StoreRefusal.ReasonFor(ex) is not null)
-        {
-            if (lines.Count == 1)
-            {
-                Reject(lines[0], ex);
-                return;
-            }
-
-            foreach (var line in lines)
-            {
-                try
-                {
-                    await _treatmentFoodService.AddManyAsync([line], ct);
-                }
-                catch (DbUpdateException refused) when (StoreRefusal.ReasonFor(refused) is not null)
-                {
-                    Reject(line, refused);
-                }
-            }
-        }
+        await StoreRefusal.WriteEachRefusedAloneAsync(
+            lines, batch => _treatmentFoodService.AddManyAsync(batch, ct), Reject);
 
         void Reject(TreatmentFood line, Exception refusal)
         {
@@ -2166,9 +2226,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// One table's bulk upsert. A value the store refuses fails the whole statement, so the table's
-    /// records are then written one at a time, once, and each one refused rejects its treatment; the
-    /// records of other tables already written for it stay written.
+    /// One table's bulk upsert, retried as <see cref="StoreRefusal.WriteEachRefusedAloneAsync{T, TResult}"/>
+    /// says; each record refused rejects its treatment, and the records of other tables already written for
+    /// it stay written.
     /// Nothing more of a rejected treatment is written: the records of one rejected by an earlier write
     /// are dropped (<see cref="OfRejected"/>).
     /// </summary>
@@ -2178,36 +2238,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         where TRecord : class, V4Models.IV4Record
     {
         records = [.. records.Where(r => !OfRejected(r, treatmentOf, result))];
-        try
-        {
-            return await BulkUpsertAsync(repository, records, result, origin, ct);
-        }
-        catch (DbUpdateException ex) when (StoreRefusal.ReasonFor(ex) is not null)
-        {
-            if (records.Count == 1)
+        var writes = await StoreRefusal.WriteEachRefusedAloneAsync(
+            records, batch => BulkUpsertAsync(repository, [.. batch], result, origin, ct), Reject);
+        return writes is [var only]
+            ? only
+            : new BulkWrite<TRecord>([.. writes.SelectMany(w => w)], 0)
             {
-                Reject(records[0], ex);
-                return [];
-            }
-
-            List<TRecord> written = [], updated = [], unchanged = [];
-            foreach (var record in records)
-            {
-                try
-                {
-                    var one = await BulkUpsertAsync(repository, [record], result, origin, ct);
-                    written.AddRange(one);
-                    updated.AddRange(one.Updated);
-                    unchanged.AddRange(one.Unchanged);
-                }
-                catch (DbUpdateException refused) when (StoreRefusal.ReasonFor(refused) is not null)
-                {
-                    Reject(record, refused);
-                }
-            }
-
-            return new BulkWrite<TRecord>(written, 0) { Updated = updated, Unchanged = unchanged };
-        }
+                Updated = [.. writes.SelectMany(w => w.Updated)],
+                Unchanged = [.. writes.SelectMany(w => w.Unchanged)],
+            };
 
         void Reject(TRecord record, Exception refusal)
         {
@@ -2248,13 +2287,15 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var suspended = PumpModeState.Suspended.ToString();
         var pumpModes = spans[StateSpanCategory.PumpMode];
 
-        // The ends the store gives the open suspensions when it inserts this batch's, which the folds after
-        // it read but this one must not write: the store records which span ended each one only when it
-        // sets the end itself. It ends an open suspension at the first later one that ends something.
+        // The ends the store gives the open suspensions when it inserts this batch's, by
+        // StateSpanSuccessionRule.Follows, which the folds after it read but this one must not write: the
+        // store records which span ended each one only when it sets the end itself.
         var storeEnds = new Dictionary<StateSpan, DateTime?>(ReferenceEqualityComparer.Instance);
         DateTime? EndOf(StateSpan span) => storeEnds.TryGetValue(span, out var end) ? end : span.EndTimestamp;
+        var category = nameof(StateSpanCategory.PumpMode);
         DateTime? StoreEnd(StateSpan open) => pumpModes
-            .Where(s => s.State == suspended && s.StartTimestamp > open.StartTimestamp && EndOf(s) != s.StartTimestamp)
+            .Where(s => StateSpanSuccessionRule.Follows(
+                category, open.State, open.StartTimestamp, category, s.State, s.StartTimestamp, EndOf(s)))
             .MinBy(s => s.StartTimestamp)?.StartTimestamp;
 
         void End(StateSpan span, DateTime end, BatchTreatment batched)
@@ -2263,7 +2304,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             storeEnds.Remove(span);
             spans.Change(span);
             sources.TryAdd(span, batched);
-            if (end != span.StartTimestamp)
+            if (!StateSpanSuccessionRule.EndsNothing(category, span.StartTimestamp, end))
                 return;
             PumpModeSpanClock.Release(pumpModes, suspended, end);
             foreach (var cut in storeEnds.Where(e => e.Value == end).Select(e => e.Key).ToList())
@@ -2273,7 +2314,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         void EndOvertaken(PumpModeSpanClock.Transition transition, BatchTreatment batched)
         {
             DateTime? Overtaken(StateSpan s) => PumpModeSpanClock.OvertakenEnd(s, transition);
-            foreach (var open in PumpModeSpanClock.OpenAfterRelease(pumpModes, suspended, Overtaken, EndOf))
+            foreach (var open in PumpModeSpanClock.OpenAfterRelease(pumpModes, s => s == suspended, Overtaken, EndOf))
             {
                 if (Overtaken(open) is { } end)
                     End(open, end, batched);
@@ -2287,7 +2328,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             var at = transition.At;
             if (type == DeviceEventType.PumpSuspend)
             {
-                var key = $"pump-suspended-tx:{treatment.Id}";
+                var key = PumpSuspensionSpanKeys.OfTreatment(treatment.Id!);
                 var keyed = pumpModes.FirstOrDefault(s => s.OriginalId == key);
                 if (keyed is not null && EndOf(keyed) is not null)
                     continue;
@@ -2340,7 +2381,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 End(closable, end, batched);
 
                 // One that ends where it starts ends nothing, so a suspension the store ended at it is open again.
-                closable = closable.StartTimestamp == end ? Closable() : null;
+                closable = StateSpanSuccessionRule.EndsNothing(category, closable.StartTimestamp, end) ? Closable() : null;
             }
         }
     }
@@ -2714,10 +2755,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// A stable hash of the fields that define what an upstream treatment says. The field list is
-    /// fixed: adding a field re-applies every stored record it covers once, overwriting edits made in
-    /// Nocturne. A treatment that classifies as a profile switch also hashes its percentage, timeshift
-    /// and embedded profile.
+    /// The <see cref="DecomposerBase.Fingerprint"/> of an upstream treatment. A treatment that
+    /// classifies as a profile switch also hashes its percentage, timeshift and embedded profile.
     /// </summary>
     internal static string UpstreamFingerprint(Treatment t)
     {
@@ -2731,10 +2770,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (IsProfileSwitch(t))
             fields = [.. fields, t.Percentage, t.Timeshift, t.ProfileJson];
 
-        var canonical = JsonSerializer.Serialize(fields);
-
-        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes(canonical)));
+        return Fingerprint(fields);
     }
 
     /// <inheritdoc />

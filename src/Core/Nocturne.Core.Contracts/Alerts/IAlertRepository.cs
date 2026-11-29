@@ -125,10 +125,16 @@ public interface IAlertRepository
     /// <paramref name="renotifyAt"/>, the same write records it as the start of the instance's
     /// latest send (<c>renotified_at</c>) and holds the excursion's opening owed, taken up then,
     /// unless it already owes work, so a resume that dies after it is finished by the sweep
-    /// (<see cref="IAlertSnoozeService.ResumeAsync"/>).
+    /// (<see cref="IAlertSnoozeService.ResumeAsync"/>). That write also ends the excursion's silence,
+    /// and only while the excursion still holds <paramref name="silencedAt"/>, the silence the lapse
+    /// read (null for none): a silence stored since then loses it, and the snooze stays lapsed for the
+    /// next resume to decide. The re-notification is recorded at <paramref name="level"/>, the
+    /// escalation level the engine gave it, and the excursion's repeat clock moves to
+    /// <paramref name="renotifyFrom"/>, the engine's, when it has one (docs/alerts/engine-semantics.md §6.5.7).
     /// </summary>
-    Task<LapsedSnoozeEnd> EndLapsedSnoozeAsync(
-        Guid instanceId, DateTime lapsedUntil, DateTime? renotifyAt, CancellationToken ct);
+    Task<QuietEnd> EndLapsedSnoozeAsync(
+        Guid instanceId, DateTime lapsedUntil, DateTime? silencedAt, DateTime? renotifyAt, int level,
+        DateTime? renotifyFrom, CancellationToken ct);
 
     /// <summary>
     /// Extends the snooze of <paramref name="instanceId"/> to <paramref name="snoozedUntil"/>, counted
@@ -138,6 +144,70 @@ public interface IAlertRepository
     /// </summary>
     Task<bool> ExtendLapsedSnoozeAsync(
         Guid instanceId, DateTime lapsedUntil, DateTime snoozedUntil, int snoozeCount, CancellationToken ct);
+
+    /// <summary>
+    /// The tenant's stored <c>supersedes</c> relation and the rules with an excursion of their
+    /// condition open, a test fire aside (docs/alerts/engine-semantics.md §6.5.6).
+    /// </summary>
+    Task<AlertSupersession> GetSupersessionAsync(CancellationToken ct);
+
+    /// <summary>
+    /// The open excursions of a condition, a test fire aside, of the rules in
+    /// <paramref name="ruleIds"/>, and every one that is silent, with what a supersession action
+    /// reads: the rows the engine may find silent, or no longer silent.
+    /// </summary>
+    Task<IReadOnlyList<SupersessionCandidate>> GetSupersessionCandidatesAsync(
+        IReadOnlySet<Guid> ruleIds, CancellationToken ct);
+
+    /// <summary>
+    /// Records that the open excursion <paramref name="excursionId"/> is silent from
+    /// <paramref name="silencedAt"/> while it is open and not silent already. False otherwise.
+    /// </summary>
+    Task<bool> SilenceExcursionAsync(Guid excursionId, DateTime silencedAt, CancellationToken ct);
+
+    /// <summary>
+    /// Ends the silence of <paramref name="excursionId"/> while it still holds the value
+    /// <paramref name="silencedSince"/> the engine read, so of two releases of one silence only one
+    /// ends it. With <paramref name="renotifyAt"/>, the same write records it as the start of the
+    /// latest send of the excursion's unresolved instances (<c>renotified_at</c>) and holds its
+    /// opening owed, as <see cref="EndLapsedSnoozeAsync"/> does, and only while the excursion still
+    /// holds <paramref name="hysteresisStartedAt"/>, the hysteresis state the engine read: a release
+    /// that an entry into hysteresis overtook keeps the silence for the resume to release
+    /// (docs/alerts/engine-semantics.md §6.5.6). The re-notification is recorded at
+    /// <paramref name="level"/> with the repeat clock <paramref name="renotifyFrom"/>, as
+    /// <see cref="EndLapsedSnoozeAsync"/> records them.
+    /// </summary>
+    Task<QuietEnd> EndSilenceAsync(
+        Guid excursionId, DateTime silencedSince, DateTime? hysteresisStartedAt, DateTime? renotifyAt, int level,
+        DateTime? renotifyFrom, CancellationToken ct);
+
+    /// <summary>
+    /// The open excursions of a condition, a test fire aside, that are neither acknowledged nor
+    /// silent, of an enabled rule with a repeat policy, and with an unresolved instance: the rows an
+    /// interval repeat may be due on (docs/alerts/engine-semantics.md §6.5.7), with what the engine
+    /// reads to decide it.
+    /// </summary>
+    Task<IReadOnlyList<RepeatCandidate>> GetRepeatCandidatesAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Records the interval repeat the engine decided on <paramref name="read"/>: the instance's repeat
+    /// count, its level and the start of its latest send, <paramref name="renotifyAt"/>, the
+    /// excursion's repeat clock as the engine returned it, <paramref name="renotifyFrom"/>, and holds
+    /// the excursion's opening owed, taken up then, unless it already owes work, as
+    /// <see cref="EndLapsedSnoozeAsync"/> does. Only while every value the engine read still holds and
+    /// the excursion is open, active, unacknowledged and not silent: otherwise
+    /// <see cref="QuietEnd.Lost"/>, and nothing is written.
+    /// </summary>
+    Task<QuietEnd> RecordRepeatAsync(
+        RepeatCandidate read, int count, int level, DateTime renotifyAt, DateTime renotifyFrom, CancellationToken ct);
+
+    /// <summary>
+    /// Stores the repeat clock the engine started on <paramref name="read"/>, an excursion able to repeat
+    /// that had none (docs/alerts/engine-semantics.md §6.5.7). Nothing is sent, so nothing is owed.
+    /// Only while the excursion still has no clock and is open, active, unacknowledged, unsnoozed and
+    /// not silent; false otherwise.
+    /// </summary>
+    Task<bool> StartRepeatClockAsync(RepeatCandidate read, DateTime renotifyFrom, CancellationToken ct);
 
     /// <param name="excursionId">The <see cref="AlertExcursion"/> identifier.</param>
     /// <returns>A read-only list of alert instances for the excursion.</returns>
@@ -311,6 +381,41 @@ public interface IAlertRepository
     /// </returns>
     Task<IReadOnlyDictionary<Guid, ActiveAlertSnapshot>> GetActiveAlertSnapshotsAsync(CancellationToken ct);
 }
+
+/// <summary>
+/// An open excursion an interval repeat may be due on (docs/alerts/engine-semantics.md §6.5.7): its
+/// rule's stored repeat policy, its unresolved instance's latest send and repeat count, its repeat
+/// clock, and the lifecycle fields the engine reads.
+/// </summary>
+public record RepeatCandidate(
+    Guid ExcursionId,
+    Guid AlertRuleId,
+    Guid InstanceId,
+    string Renotify,
+    DateTime? RenotifiedAt,
+    DateTime? RenotifyFrom,
+    int RenotifyCount,
+    DateTime? HysteresisStartedAt,
+    DateTime? SnoozedUntil,
+    int SnoozeCount);
+
+/// <summary>
+/// An open excursion a supersession action is applied to, with the lifecycle fields of its rows
+/// (docs/alerts/engine-semantics.md §6.5): the excursion's, and its unresolved instance's when it
+/// has one, and the rule's repeat policy and the instance's repeat count, which a release's level is
+/// read from.
+/// </summary>
+public record SupersessionCandidate(
+    Guid ExcursionId,
+    Guid AlertRuleId,
+    DateTime? HysteresisStartedAt,
+    DateTime? AcknowledgedAt,
+    DateTime? SilencedAt,
+    Guid? InstanceId,
+    DateTime? SnoozedUntil,
+    int SnoozeCount,
+    int RenotifyCount = 0,
+    string? Renotify = null);
 
 /// <summary>
 /// An excursion's opening or close whose work the host still owes: which transition

@@ -16,14 +16,18 @@
   import { toast } from "svelte-sonner";
   import { useToastSubmission } from "#lib/forms/index.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
   import {
     list as listClockFaces,
     create as createClockFace,
     remove as removeClockFace,
   } from "#lib/api/generated/clockFaces.generated.remote.js";
   import ClockFacePreview from "#lib/components/clock/ClockFacePreview.svelte";
+  import ClockScreenBadge from "#lib/components/clock/ClockScreenBadge.svelte";
 
   const clockFacesQuery = listClockFaces();
+  // Each face's screen status changes without any action on this page.
+  refreshOnVisible(() => void clockFacesQuery.refresh(), 60_000);
   const canManage = $derived(
     satisfiesScope(page.data.effectivePermissions ?? [], "sharing.manage"),
   );
@@ -161,6 +165,7 @@
                         Created {formatNumericDate(new Date(face.createdAt))}
                       {/if}
                     </Card.Description>
+                    <ClockScreenBadge screen={face.screen} class="mt-2" />
                   </div>
                   {#if canManage}
                     <Button
