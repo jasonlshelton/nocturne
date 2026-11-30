@@ -73,6 +73,7 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
         catalogue.MaxUnitsPerTrack.Should().Be(2);
         catalogue.MaxReads.Should().Be(16);
         catalogue.MaxRangeHours.Should().Be(ReportSpec.MaxRangeHours);
+        ((double)catalogue.MaxRangeHours).Should().Be(catalogue.Datasets.Max(d => d.MaxRangeHours), "it is the longest range any dataset covers");
         catalogue.PanelKinds.Select(k => k.Name).Should().Equal("chart", "stat_tiles", "table", "comparison");
         catalogue.Datasets.Select(d => d.Name).Should().BeEquivalentTo(ReportSpecValidatorTests.Registry.All.Select(d => d.Name));
         foreach (var dataset in catalogue.Datasets)
@@ -113,12 +114,15 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
     {
         var marks = Catalogue().Marks.ToDictionary(m => m.Name);
 
-        marks.Keys.Should().Equal("line", "area", "band", "bars", "points", "markers", "spans");
+        marks.Keys.Should().Equal("line", "area", "band", "bars", "points", "markers", "spans", "steps");
         marks["markers"].HasAxis.Should().BeFalse();
         marks["spans"].HasAxis.Should().BeFalse();
         marks["line"].HasAxis.Should().BeTrue();
         marks["band"].Slots.Single(s => s.Key == "edges").Counts.Should().Equal(2, 4);
         marks["spans"].Slots.Select(s => s.Key).Should().Equal("start", "end", "category");
+        marks["steps"].HasAxis.Should().BeTrue();
+        marks["steps"].Slots.Select(s => s.Key).Should().Equal("start", "end", "y", "reached");
+        marks["steps"].XKinds.Should().Equal("time");
         marks["markers"].XKinds.Should().Equal("time");
         marks["bars"].XKinds.Should().Contain("category");
         marks["points"].XKinds.Should().Contain(["value", "lag"]);
@@ -438,10 +442,21 @@ public class ReportCatalogueTests(AuthenticationTestFactory factory) : IClassFix
         ["glucose_statistics.timeInRangePercent"] = "The share of the readings inside the consensus range: a figure of the readings.",
         ["glucose_statistics.timeBelow"] = "The share of the readings below the consensus range: a figure of the readings.",
         ["glucose_statistics.timeAbove"] = "The share of the readings above the consensus range: a figure of the readings.",
+        ["glucose_statistics.timeVeryLow"] = "The share of the readings below the consensus very low limit: a figure of the readings.",
+        ["glucose_statistics.timeVeryHigh"] = "The share of the readings above the consensus very high limit: a figure of the readings.",
         ["glucose_statistics.timeInOwnRange"] = "The share of the readings inside the person's own target range: a figure of the readings; the range itself is ownRangeLow and ownRangeHigh.",
         ["glucose_statistics.timeBelowOwnRange"] = "The share of the readings below the person's own target range: a figure of the readings.",
         ["glucose_statistics.timeAboveOwnRange"] = "The share of the readings above the person's own target range: a figure of the readings.",
         ["glucose_statistics.cv"] = "The readings' coefficient of variation; its description names the consensus target it is read against.",
+        ["rolling_figures.timeInRangePercent"] = "glucose_statistics.timeInRangePercent over each step's window.",
+        ["rolling_figures.timeBelow"] = "glucose_statistics.timeBelow over each step's window.",
+        ["rolling_figures.timeAbove"] = "glucose_statistics.timeAbove over each step's window.",
+        ["rolling_figures.timeVeryLow"] = "glucose_statistics.timeVeryLow over each step's window.",
+        ["rolling_figures.timeVeryHigh"] = "glucose_statistics.timeVeryHigh over each step's window.",
+        ["rolling_figures.timeInOwnRange"] = "glucose_statistics.timeInOwnRange over each step's window.",
+        ["rolling_figures.timeBelowOwnRange"] = "glucose_statistics.timeBelowOwnRange over each step's window.",
+        ["rolling_figures.timeAboveOwnRange"] = "glucose_statistics.timeAboveOwnRange over each step's window.",
+        ["rolling_figures.cv"] = "glucose_statistics.cv over each step's window.",
         ["settings_evidence.isfObserved"] = "The ISF the readings and boluses showed, not the profile's; the profile's is isfProfile.",
         ["settings_evidence.carbRatioObserved"] = "The carb ratio the readings and meals showed, not the profile's; the profile's is carbRatioProfile.",
         ["treatments.durationMinutes"] = "How long a temp basal or override ran: \"ratio\" is only a part of \"duration\".",

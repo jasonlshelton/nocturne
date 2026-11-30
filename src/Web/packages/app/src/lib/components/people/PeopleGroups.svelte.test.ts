@@ -69,6 +69,7 @@ vi.mock("#lib/utils/refresh-on-return.svelte.js", () => ({
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
 vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
+  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
   getGroups: () => ({
     get current() {
       return state.groups;
@@ -241,7 +242,7 @@ describe("PeoplePage group tabs", () => {
     expect(page.getByText("Camp Wren").elements()).toHaveLength(0);
   });
 
-  it("reads a group's people for its tab and shows them in the API's order with their own Flagged section", async () => {
+  it("reads a group's people for its tab and shows them in the API's order, with no Flagged section", async () => {
     openAt("");
     await expect.element(page.getByText("Bo")).toBeVisible();
 
@@ -250,9 +251,8 @@ describe("PeoplePage group tabs", () => {
     await expect.element(page.getByText("Fay")).toBeVisible();
     expect(calls.overview).toContainEqual({ group: "0193b6a0-0000-7000-8000-000000000001", rules: OverviewRuleSet.All });
     await expect.element(tab("Birch cabin")).toHaveAttribute("aria-selected", "true");
-    await expect.element(page.getByRole("heading", { name: /Flagged\s*1/ })).toBeVisible();
-    await expect.element(page.getByRole("heading", { name: /Other people\s*4/ })).toBeVisible();
     expect(names()).toEqual(["Amy", "Cy", "Di", "Ed", "Fay"]);
+    expect(page.getByRole("heading", { name: /Flagged/ }).elements()).toHaveLength(0);
     expect(page.getByText("Bo").elements()).toHaveLength(0);
     expect(nav.address.searchParams.get("group")).toBe("0193b6a0-0000-7000-8000-000000000001");
   });

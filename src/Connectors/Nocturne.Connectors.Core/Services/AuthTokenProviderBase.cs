@@ -5,8 +5,8 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -59,6 +59,12 @@ public abstract class AuthTokenProviderBase<TConfig>(
     ///     already retried.
     /// </summary>
     private bool _attemptSpentByRetryHandler;
+
+    /// <summary>
+    ///     What the provider found out about a refusal during the current login, added to the refused
+    ///     message; see <see cref="RecordRefusalHint"/>.
+    /// </summary>
+    private string? _refusalHint;
 
     /// <summary>
     ///     How much a failed login says about the credentials. Only a source that refused them earns
@@ -148,6 +154,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
             _logger.LogDebug("Token expired or missing, acquiring new token for {ProviderName}", GetType().Name);
 
             _signInFailure = null;
+            _refusalHint = null;
             var result = await AcquireTokenAsync(config, cancellationToken);
 
             if (result.Token != null)
@@ -171,7 +178,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
             return null;
         }
         // A withdrawn run is not a failed sign-in, so its cancellation travels instead of becoming a null token.
-        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogError(ex, "Error acquiring token for {ProviderName}", GetType().Name);
             if (RethrowTokenAcquisitionExceptions)
@@ -210,6 +217,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
         TConfig config, CancellationToken cancellationToken = default)
     {
         _signInFailure = null;
+        _refusalHint = null;
         try
         {
             var result = await AcquireTokenAsync(config, cancellationToken);
@@ -218,7 +226,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
 
             return ConnectorCredentialVerificationResult.Failed(SignInFailureReason);
         }
-        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Credential verification failed for {ProviderName}", GetType().Name);
             return ConnectorCredentialVerificationResult.Failed(SignInFailureReason);
@@ -282,7 +290,8 @@ public abstract class AuthTokenProviderBase<TConfig>(
         SignInFailure.CredentialsRefused =>
             $"{ConnectorDisplayName} did not accept this sign-in. Check {SignInSettings} in "
             + $"the connector settings and save them again. If they are correct, the account may need "
-            + $"attention on {ConnectorDisplayName}'s own site.",
+            + $"attention on {ConnectorDisplayName}'s own site."
+            + (_refusalHint is null ? "" : $" {_refusalHint}"),
         _ =>
             $"Could not sign in to {ConnectorDisplayName}. This is usually temporary; the next sync "
             + "will try again.",
@@ -319,6 +328,13 @@ public abstract class AuthTokenProviderBase<TConfig>(
     ///     no password to fall back on, which only the tenant can clear.
     /// </summary>
     protected void RecordSignInRefused() => _signInFailure = SignInFailure.CredentialsRefused;
+
+    /// <summary>
+    ///     Adds a sentence to the refused message for this login, for a provider that found a likely
+    ///     cause of the refusal the tenant can act on, such as a setting that names the wrong server.
+    ///     It is shown only if the login ends refused, and it is cleared when the next login starts.
+    /// </summary>
+    protected void RecordRefusalHint(string hint) => _refusalHint = hint;
 
     /// <summary>
     ///     Attempts <paramref name="operation"/> under the shared connector retry loop; see
@@ -389,7 +405,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
 
                     return RetryStep<T>.Complete(default);
                 }
-                catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
                 {
                     _logger.LogError(
                         ex,

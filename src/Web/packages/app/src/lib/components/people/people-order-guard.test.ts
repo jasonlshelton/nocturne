@@ -13,8 +13,32 @@ const ROOTS = [here, join(src, "routes/(authenticated)/people")];
  */
 const ALLOWED_FILTERS: Record<string, { lines: string[]; reason: string }> = {
   "lib/components/people/AttentionReasons.svelte": {
-    lines: ['.filter((entry) => entry.phrase !== "")'],
-    reason: "drops a reason that has no phrase, inside one person's row",
+    lines: [
+      ".filter((reason) => reason.kind !== TenantOverviewAttentionKind.FlagRule)",
+      ".filter((reason) => !(row && reason.kind === TenantOverviewAttentionKind.ActiveAlert))",
+      '.filter((entry) => entry.phrase !== "")',
+    ],
+    reason:
+      "parts one person's reasons into live reasons and flags, leaves out the alert a roster row shows as a mark, and drops a reason that has no phrase",
+  },
+  "lib/components/people/PeopleRuleStrip.svelte": {
+    lines: [
+      "teams.filter((team) => team.id).map((team) => ({ team, query: getTeamFlagRules(team.id!) }))",
+      "const failedTeams = $derived(ofTeams.filter(({ query }) => !query.current).map(({ team }) => team));",
+      ".filter((owner) => owner.cannotCheckCount > 0)",
+    ],
+    reason: "the flag rules in effect and their owners, not people",
+  },
+  "lib/components/people/PeopleTabs.svelte": {
+    lines: ["const listedGroups = $derived(groups.filter((group): group is StaffGroup & { id: string } => !!group.id));"],
+    reason: "the groups that have a tab, not people",
+  },
+  "lib/components/people/flag-reasons.ts": {
+    lines: [
+      ".filter((reason) => reason.kind === TenantOverviewAttentionKind.FlagRule && reason.rule)",
+      ".filter(({ rule }) => !stated.some((fact) => fact.dataset === rule.dataset && fact.field === rule.field));",
+    ],
+    reason: "flagReasons: the flags one person's row states, without those a live reason states already",
   },
   "lib/components/people/PeopleFilters.svelte": {
     lines: [
@@ -22,6 +46,14 @@ const ALLOWED_FILTERS: Record<string, { lines: string[]; reason: string }> = {
       ": therapyTypes.filter((each) => each !== type);",
     ],
     reason: "the therapy types a filter being written names",
+  },
+  "lib/components/people/people-columns.ts": {
+    lines: ["const shown = columns.filter((column) => wide || !isWideOnly(column));"],
+    reason: "rowGrid: the table's columns that fit the layout, not people",
+  },
+  "lib/components/people/people-query.ts": {
+    lines: ["const others = filters.filter((each) => encodeFilter(each) !== wanted);"],
+    reason: "toggleFilter: the filters the API is asked to apply, without one, not people",
   },
   "lib/components/people/PeopleWall.svelte": {
     lines: [
@@ -75,6 +107,10 @@ const ALLOWED_FLAT_MAPS: Record<string, { lines: string[]; reason: string }> = {
     lines: ['(review?.status === "ready" ? (review.response.people ?? []) : []).flatMap('],
     reason: "indexes the review's entries by person, for each row's review cells",
   },
+  "lib/components/people/PeopleFilters.svelte": {
+    lines: ["(views?.views ?? []).flatMap((summary) => (summary.view.id ? [{ summary, id: summary.view.id }] : []))"],
+    reason: "the viewer's saved views the menu lists, in their order, not people",
+  },
   "lib/components/people/PeopleViewsManager.svelte": {
     lines: ["const ids = views.flatMap((summary) => (summary.view.id ? [summary.view.id] : []));"],
     reason: "the ids of the viewer's views, in their order, for a move",
@@ -89,6 +125,18 @@ const ALLOWED_FLAT_MAPS: Record<string, { lines: string[]; reason: string }> = {
   "lib/components/people/person-trace.ts": {
     lines: ["return (points ?? []).flatMap((point) =>"],
     reason: "one person's readings, not the list of people",
+  },
+  "lib/components/people/flag-reasons.ts": {
+    lines: ["const stated = all.flatMap((reason) => (reason.kind ? (STATED_BY[reason.kind] ?? []) : []));"],
+    reason: "the live facts one person's fixed reasons state already",
+  },
+  "lib/components/people/people-columns.ts": {
+    lines: [
+      "return LENS_COLUMNS[lens].flatMap((column) => (columns.includes(column) ? [column] : []));",
+      "return LENS_COLUMNS[lens].flatMap((each) => ((each === column ? shown : columns.includes(each)) ? [each] : []));",
+      "return Object.values(PeopleColumn).flatMap((column) => (words.includes(kebab(column)) ? [column] : []));",
+    ],
+    reason: "the table's columns a lens shows, switches or reads from the address, not people",
   },
   "lib/components/people/people-query.ts": {
     lines: ["const types = rest.flatMap((word) => {", ".flatMap((part) => decodeFilter(part) ?? [])"],

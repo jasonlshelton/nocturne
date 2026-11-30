@@ -297,6 +297,11 @@ public class V4WriteScopeGatingTests
             // The clock face is the capability, and the face's owner turned acknowledging on.
             ["ClockFaceAlertsController.MarkClockAlertSeen"] = NotDataCategory.AnonymousByDeclaration,
 
+            // The clock face is the capability; each action is behind its own opt-in, which takes the
+            // owner's direct alerts.readwrite and is served only while the owner may still give it.
+            ["ClockFaceAlertsController.AcknowledgeClockAlert"] = NotDataCategory.AnonymousByDeclaration,
+            ["ClockFaceAlertsController.SnoozeClockAlert"] = NotDataCategory.AnonymousByDeclaration,
+
             // The page-view beacon adds one to an instance-wide count of a route id and stores
             // nothing about the caller or the tenant, and pages a viewer opens before signing in
             // are counted too.
@@ -455,6 +460,10 @@ public class V4WriteScopeGatingTests
             // therapy: body_weights has no category scope of its own. The record is patient clinical
             // configuration written from the Patient Record settings form alongside therapy settings.
             ["BodyWeightController"] = Scope.TherapyReadWrite,
+
+            // goals: goals and goal_events have a write scope of their own, which every write needs
+            // alone. The reads need reports.read, since a goal is judged with the reports engine.
+            ["GoalsController"] = Scope.GoalsWrite,
             ["GoogleHealthController"] = Scope.TenantSettings,
 
             // connectors: a connector's configuration and secrets. ConnectorConfigurationScopeTests
@@ -523,8 +532,8 @@ public class V4WriteScopeGatingTests
             // See the ClockFacesController remarks.
             ["ClockFacesController"] = Scope.SharingManage,
 
-            // Its one POST writes nothing: it previews the values of a layout the editor has not
-            // saved, under the same scope as saving one.
+            // Its POSTs write nothing: they preview the values and the chart of a layout the editor
+            // has not saved, under the same scope as saving one.
             ["ClockFaceDataController"] = Scope.SharingManage,
         };
 

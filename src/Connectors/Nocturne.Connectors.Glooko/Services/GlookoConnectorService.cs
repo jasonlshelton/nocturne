@@ -77,6 +77,10 @@ public class GlookoConnectorService
             context.UserData = JsonSerializer.Deserialize<GlookoUserData>(userDataJson);
         }
 
+        if (cached?.Metadata != null
+            && cached.Metadata.TryGetValue(GlookoAuthTokenProvider.RegionMetadataKey, out var region))
+            context.Region = region;
+
         TrackSuccessfulRequest();
     }
 
@@ -100,12 +104,12 @@ public class GlookoConnectorService
 
     /// <summary>
     ///     Sends a GET request to a Glooko API endpoint with standard headers.
-    ///     Relative paths are resolved against the configured server region.
+    ///     Relative paths are resolved against the region the session signed in on.
     /// </summary>
     private async Task<JsonElement?> FetchFromGlookoEndpoint(GlookoSyncContext context, string url)
     {
-        var baseUrl = GlookoConstants.ResolveBaseUrl(context.Config.Server);
-        var webOrigin = GlookoConstants.ResolveWebOrigin(context.Config.Server);
+        var baseUrl = GlookoConstants.ResolveBaseUrl(context.ServerRegion);
+        var webOrigin = GlookoConstants.ResolveWebOrigin(context.ServerRegion);
         var absoluteUrl = url.StartsWith("http", StringComparison.OrdinalIgnoreCase)
             ? url
             : $"{baseUrl}{url}";
@@ -410,7 +414,7 @@ public class GlookoConnectorService
 
             return result;
         }
-        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogError(ex, "Error during Glooko batch sync");
             result.Success = false;
@@ -891,7 +895,7 @@ public class GlookoConnectorService
                 [.. carbLegacyIdByEntry.Select(e => e.LegacyId!).Distinct(StringComparer.Ordinal)],
                 cancellationToken);
         }
-        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex,
                 "[{ConnectorSource}] Failed to read the stored carb intakes, so {Count} food entries are not attributed",
@@ -913,7 +917,7 @@ public class GlookoConnectorService
                     == AcceptMatchOutcome.Linked)
                     attributedCount++;
             }
-            catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
                 _logger.LogWarning(ex,
                     "[{ConnectorSource}] Failed to attribute food entry {FoodEntryId} to CarbIntake {CarbIntakeId}",
@@ -1764,7 +1768,7 @@ public class GlookoConnectorService
                 + "derived clock segments: {SegmentCount})",
                 ConnectorSource, resolver.HasEntries, context.Timezone ?? "(none)", segments.Count);
         }
-        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             // Never fail a sync over timeline setup — fall back to the static offset.
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to configure timezone timeline; using static offset", ConnectorSource);
@@ -1842,7 +1846,7 @@ public class GlookoConnectorService
 
             return context.Config.AutoClockCorrection ? segments : [];
         }
-        catch (Exception ex) when (ConnectorFaults.IsNotCallerCancellation(ex, cancellationToken))
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex,
                 "[{ConnectorSource}] Device clock observation failed; syncing without it", ConnectorSource);

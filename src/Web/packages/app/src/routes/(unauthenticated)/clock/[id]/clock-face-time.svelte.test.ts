@@ -7,13 +7,21 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 vi.mock("#lib/stores/public-clock-store.svelte.js", () => ({
   PublicClockStore: class {
     demoMode = false;
+    alerts = [];
+    missing = false;
     watchAlerts() {}
     watchFace() {}
     start() {}
     stop() {}
   },
 }));
-vi.mock("#lib/stores/realtime-store.svelte.js", () => ({ setClockGlucoseSource: () => {} }));
+vi.mock("#lib/stores/realtime-store.svelte.js", async () => {
+  const { getContext, setContext } = await import("svelte");
+  return {
+    setClockGlucoseSource: (source: unknown) => setContext("clock-glucose", source),
+    getClockGlucoseSource: () => getContext("clock-glucose"),
+  };
+});
 vi.mock("#lib/components/clock/ClockFaceRenderer.svelte", () => ({ default: () => {} }));
 vi.mock("#lib/components/clock/ClockAlertBand.svelte", () => ({ default: () => {} }));
 vi.mock("#lib/api/generated/clockFaces.generated.remote.js", () => ({

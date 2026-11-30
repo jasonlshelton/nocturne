@@ -50,13 +50,30 @@ public sealed record CustomReportCatalogue(
 /// </param>
 /// <param name="Scopes">Every scope a caller needs to judge it for a person: the dataset's, the field's own, and reports.read for a period fact.</param>
 /// <param name="MaxDays">The longest range a condition on it takes, in days; null for a live fact.</param>
+/// <param name="Band">For a time-in-band figure, the band whose share of the time it is, with its edges; null for any other fact.</param>
 public sealed record CustomReportFlagFact(
     [property: Required] string Dataset,
     [property: Required] CustomReportField Field,
     [property: Required] string Kind,
     string? Range,
     [property: Required] IReadOnlyList<string> Scopes,
-    int? MaxDays);
+    int? MaxDays,
+    CustomReportFlagFactBand? Band = null);
+
+/// <summary>
+/// The glucose band a time figure is the share of the time of, as a short form of the fact: its kind, and the edges the
+/// figure is measured against.
+/// </summary>
+/// <param name="Kind">Which band.</param>
+/// <param name="FromMgdl">
+/// The band's low edge in mg/dL. Null when the band has none, and for a band of each person's own range, whose edges
+/// differ per person.
+/// </param>
+/// <param name="ToMgdl">The band's high edge in mg/dL, null as <paramref name="FromMgdl"/> is.</param>
+public sealed record CustomReportFlagFactBand(
+    [property: Required] FlagFactBandKind Kind,
+    double? FromMgdl,
+    double? ToMgdl);
 
 /// <summary>A kind of panel, with its words.</summary>
 public sealed record CustomReportPanelKind([property: Required] string Name, [property: Required] string Label);
@@ -189,10 +206,11 @@ public sealed record CustomReportLayerBindings(
     string? Orientation,
     string? Start,
     string? End,
-    string? Category);
+    string? Category,
+    string? Reached = null);
 
 /// <summary>One binding a mark takes over a dataset.</summary>
-/// <param name="Key">The bindings key: x, y, edges, series, fit, stacked, orientation, start, end or category.</param>
+/// <param name="Key">The bindings key: x, y, edges, series, fit, stacked, orientation, start, end, category or reached.</param>
 /// <param name="Input">field (one field), fields (an ordered list), boolean or choice.</param>
 /// <param name="Fields">The fields it may name, for field and fields.</param>
 /// <param name="Counts">The numbers of fields it takes, for fields: [2, 4] for a band's edges; empty for any number from one.</param>
@@ -284,7 +302,8 @@ internal sealed class ReportCatalogue(
             EnumWireNames<ReportFlagFactKind>.Of(field.FlagFact!.Kind),
             field.FlagFact.Range == ReportRangeFamily.None ? null : EnumWireNames<ReportRangeFamily>.Of(field.FlagFact.Range),
             FlagFacts.Scopes(dataset, field),
-            field.FlagFact.Kind == ReportFlagFactKind.Period ? FlagFacts.MaxDays : null)))];
+            field.FlagFact.Kind == ReportFlagFactKind.Period ? FlagFacts.MaxDays : null,
+            field.FlagFact.Band)))];
 
     internal static string PanelKindLabel(ReportPanelKind kind) => kind switch
     {
@@ -379,7 +398,7 @@ internal sealed class ReportCatalogue(
     internal static CustomReportLayerBindings Wire(ReportLayerBindings b) => new(
         b.X, b.Y, b.Edges, b.Series, b.Fit, b.Stacked,
         b.Orientation is { } o ? EnumWireNames<ReportBarOrientation>.Of(o) : null,
-        b.Start, b.End, b.Category);
+        b.Start, b.End, b.Category, b.Reached);
 
     /// <summary>The bindings <paramref name="mark"/> takes over <paramref name="dataset"/>, as the validator checks them.</summary>
     internal static IReadOnlyList<CustomReportBindingSlot> Slots(IReportDataset dataset, ReportMark mark)

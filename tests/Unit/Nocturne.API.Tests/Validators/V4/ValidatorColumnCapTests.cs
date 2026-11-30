@@ -39,6 +39,7 @@ public class ValidatorColumnCapTests
     private static readonly Dictionary<string, string[]> EntityStemsByRequestStem = new()
     {
         ["Meal"] = ["Bolus", "CarbIntake"],
+        ["GoalNextStep"] = ["Goal"],
         ["PageView"] = ["PageViewCount"],
         ["ReservoirReport"] = ["PumpSnapshot", "DeviceEvent"],
         ["Activity"] = ["StateSpan"],
@@ -108,6 +109,7 @@ public class ValidatorColumnCapTests
         ["AlertReplayController.Replay"] = ComputedResult,
         ["AlertReplayController.ReplayDryRun"] = ComputedResult,
         ["AlertRulesController.TestFireDryRun"] = ComputedResult,
+        ["ClockFaceDataController.PreviewClockFaceChart"] = ComputedResult,
         ["ClockFaceDataController.PreviewClockFaceData"] = ComputedResult,
         ["CompatibilityController.TestApiComparison"] = ComputedResult,
         ["MigrationController.TestConnection"] = ComputedResult,

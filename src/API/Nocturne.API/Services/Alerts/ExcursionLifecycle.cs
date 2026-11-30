@@ -11,8 +11,7 @@ namespace Nocturne.API.Services.Alerts;
 /// (<c>alert_excursions.acknowledged_at</c>, <c>silenced_at</c> and <c>renotify_from</c>,
 /// <c>alert_instances.snoozed_until</c>, <c>snooze_count</c>, <c>renotified_at</c> and
 /// <c>renotify_count</c>), sends their rows' values in as the wire tracker, and writes back only the
-/// post-state an action returned, through <see cref="Store(RustTrackerActResponse, AlertExcursionEntity, string)"/>,
-/// <see cref="Store(RustTrackerActResponse, AlertInstanceEntity)"/>, or the lapse and silence writes of
+/// post-state an action returned, through <see cref="Store"/> or the snooze, lapse and silence writes of
 /// <c>IAlertRepository</c>.
 /// </summary>
 /// <param name="errors">Where its failures are counted.</param>
@@ -49,6 +48,15 @@ internal sealed class ExcursionLifecycle(AlertEngineErrors errors)
                 RenotifyFrom = Utc(renotifyFrom),
             }
             : null;
+
+    /// <summary>
+    /// <see cref="Act"/> as a question whose answer is stored nowhere, such as what a clock face may
+    /// offer on an alarm each time it is polled. It is not counted in <see cref="AlertEngineErrors"/>,
+    /// whose figures are of the calls that decide an alarm, and a rejection reaches the caller
+    /// unrecorded.
+    /// </summary>
+    public RustTrackerActResponse Ask(RustTrackerState? tracker, RustLifecycleAction action, DateTime now) =>
+        RustAlertEngine.TrackerAct(new RustTrackerActRequest { Tracker = tracker, Now = Utc(now), Action = action });
 
     /// <param name="ruleId">The excursion's rule; required by an action that carries a supersession.</param>
     /// <param name="renotify">The rule's repeat policy, which a repeat and every re-notification's level read.</param>
@@ -100,14 +108,6 @@ internal sealed class ExcursionLifecycle(AlertEngineErrors errors)
             return;
         excursion.AcknowledgedAt = post.AcknowledgedAt;
         excursion.AcknowledgedBy = acknowledgedBy;
-    }
-
-    /// <summary>Writes a snooze the engine recorded.</summary>
-    public static void Store(RustTrackerActResponse response, AlertInstanceEntity instance)
-    {
-        var post = response.Tracker!;
-        instance.SnoozedUntil = post.SnoozedUntil;
-        instance.SnoozeCount = post.SnoozeCount;
     }
 
     private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);

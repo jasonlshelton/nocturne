@@ -48,6 +48,8 @@ declare global {
 			issues?: RustValidationIssue[];
 			/** The stable machine code of the problem, when the rejection carried one. */
 			code?: string;
+			/** The server's messages for each field it refused, keyed as the API names the field. */
+			fields?: Record<string, string[]>;
 		}
 		type TenantStatus = TenantStatusResponse;
 		/** How this request's status call settled: its body, or the failure the client threw. */
@@ -176,6 +178,18 @@ declare global {
 			[key: string]: unknown;
 		}
 		// interface Platform {}
+	}
+}
+
+declare global {
+	/** Safari before 14.1 names the Web Audio context with a prefix. */
+	interface Window {
+		webkitAudioContext?: typeof AudioContext;
+	}
+
+	/** The Audio Session API, in Safari 16.4 and later. */
+	interface Navigator {
+		audioSession?: { type: string };
 	}
 }
 

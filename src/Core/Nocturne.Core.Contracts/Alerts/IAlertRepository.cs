@@ -127,23 +127,40 @@ public interface IAlertRepository
     /// unless it already owes work, so a resume that dies after it is finished by the sweep
     /// (<see cref="IAlertSnoozeService.ResumeAsync"/>). That write also ends the excursion's silence,
     /// and only while the excursion still holds <paramref name="silencedAt"/>, the silence the lapse
-    /// read (null for none): a silence stored since then loses it, and the snooze stays lapsed for the
-    /// next resume to decide. The re-notification is recorded at <paramref name="level"/>, the
-    /// escalation level the engine gave it, and the excursion's repeat clock moves to
-    /// <paramref name="renotifyFrom"/>, the engine's, when it has one (docs/alerts/engine-semantics.md §6.5.7).
+    /// read (null for none), and is still open, unacknowledged and out of hysteresis with the instance
+    /// unresolved, the state a lapse re-notifies from: a silence, acknowledgement, hysteresis or close
+    /// stored since loses it, and the snooze stays lapsed for the next resume to decide. The
+    /// re-notification is recorded at <paramref name="level"/>, the escalation level the engine gave
+    /// it, and the excursion's repeat clock moves to <paramref name="renotifyFrom"/>, the engine's,
+    /// when it has one (docs/alerts/engine-semantics.md §6.5.7).
     /// </summary>
     Task<QuietEnd> EndLapsedSnoozeAsync(
         Guid instanceId, DateTime lapsedUntil, DateTime? silencedAt, DateTime? renotifyAt, int level,
         DateTime? renotifyFrom, CancellationToken ct);
 
     /// <summary>
+    /// Stores the snoozes the engine decided, each claim's instance until its
+    /// <see cref="SnoozeClaim.SnoozedUntil"/> and counted as its <see cref="SnoozeClaim.SnoozeCount"/>,
+    /// while it still holds the <see cref="SnoozeClaim.ReadUntil"/> and <see cref="SnoozeClaim.ReadCount"/>
+    /// the decision read, and is still open (unresolved, its excursion not ended), so of two snoozes
+    /// decided from one read only one is stored, the rule's cap holds and a closed alarm is not snoozed.
+    /// Every claim holds and each snooze is stored with its event on the alarm's timeline at
+    /// <paramref name="snoozedAt"/> as <paramref name="actor"/>, in one transaction, or none is and
+    /// nothing changes. False when an instance no longer holds what was read.
+    /// </summary>
+    Task<bool> RecordSnoozesAsync(
+        IReadOnlyList<SnoozeClaim> claims, AlertActor actor, DateTime snoozedAt, CancellationToken ct);
+
+    /// <summary>
     /// Extends the snooze of <paramref name="instanceId"/> to <paramref name="snoozedUntil"/>, counted
     /// as <paramref name="snoozeCount"/>, while it still holds the lapsed value
     /// <paramref name="lapsedUntil"/>, so an extension never re-snoozes an alert a resume or a new
-    /// snooze wrote since. False when it no longer holds it.
+    /// snooze wrote since. False when it no longer holds it. The extension is on the alarm's timeline
+    /// at <paramref name="extendedAt"/>.
     /// </summary>
     Task<bool> ExtendLapsedSnoozeAsync(
-        Guid instanceId, DateTime lapsedUntil, DateTime snoozedUntil, int snoozeCount, CancellationToken ct);
+        Guid instanceId, DateTime lapsedUntil, DateTime snoozedUntil, int snoozeCount, DateTime extendedAt,
+        CancellationToken ct);
 
     /// <summary>
     /// The tenant's stored <c>supersedes</c> relation and the rules with an excursion of their

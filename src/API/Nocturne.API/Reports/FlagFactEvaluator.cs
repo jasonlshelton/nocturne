@@ -207,7 +207,18 @@ internal sealed class FlagFactEvaluator(
     /// is in the fact's own unit (mg/dL for glucose), so the unit is the fact's.
     /// </summary>
     public (FlagFactCondition? Condition, IReadOnlyList<ReportSpecError> Errors) CheckRule(
-        string dataset, string field, int? days, FlagRuleComparison comparison, double value)
+        string dataset, string field, int? days, FlagRuleComparison comparison, double value) =>
+        CheckRule(dataset, field, days, comparison == FlagRuleComparison.Below ? FlagComparison.Below : FlagComparison.Above, value);
+
+    /// <summary>A fact compared with a value by any of the engine's comparisons, checked as <see cref="CheckRule(string, string, int?, FlagRuleComparison, double)"/> checks a flag rule.</summary>
+    public (FlagFactCondition? Condition, IReadOnlyList<ReportSpecError> Errors) CheckRule(
+        string dataset, string field, int? days, FlagComparison comparison, double value) =>
+        CheckRule(registry, validator, dataset, field, days, comparison, value);
+
+    /// <inheritdoc cref="CheckRule(string, string, int?, FlagComparison, double)"/>
+    internal static (FlagFactCondition? Condition, IReadOnlyList<ReportSpecError> Errors) CheckRule(
+        IReportDatasetRegistry registry, ReportSpecValidator validator,
+        string dataset, string field, int? days, FlagComparison comparison, double value)
     {
         var unit = registry.Find(dataset) is { } named
             ? FlagFacts.Of(named).FirstOrDefault(f => f.Name == field)?.ResolveUnit(useMmol: false).Unit
@@ -216,10 +227,10 @@ internal sealed class FlagFactEvaluator(
             JsonSerializer.SerializeToElement(new Dictionary<string, string> { ["name"] = dataset }),
             field,
             days,
-            comparison == FlagRuleComparison.Below ? FlagComparison.Below : FlagComparison.Above,
+            comparison,
             value,
             unit);
-        return Check(condition);
+        return FlagFactCondition.Check(condition, validator, registry);
     }
 
     /// <summary>
@@ -227,11 +238,21 @@ internal sealed class FlagFactEvaluator(
     /// is limited to 24 hours as the overview decides it (<see cref="MemberScopeResolver.IsHistoryClamped"/>), or the
     /// caller lacks a scope the fact needs there.
     /// </summary>
-    public static FlagJudgement? Uncheckable(GlucoseReadTenant person, FlagFactCondition condition, bool credentialLimitTo24Hours)
+    public static FlagJudgement? Uncheckable(GlucoseReadTenant person, FlagFactCondition condition, bool credentialLimitTo24Hours) =>
+        Uncheckable(
+            person.AllowedScopes,
+            MemberScopeResolver.IsHistoryClamped(credentialLimitTo24Hours, person.MembershipLimitTo24Hours, person.EffectivePermissions),
+            condition);
+
+    /// <summary>
+    /// Why <paramref name="condition"/> cannot be checked by a reader holding <paramref name="granted"/>, or null when it
+    /// can: the reader is limited to 24 hours, or lacks a scope the fact needs.
+    /// </summary>
+    public static FlagJudgement? Uncheckable(IEnumerable<string> granted, bool historyLimited, FlagFactCondition condition)
     {
-        if (MemberScopeResolver.IsHistoryClamped(credentialLimitTo24Hours, person.MembershipLimitTo24Hours, person.EffectivePermissions))
+        if (historyLimited)
             return FlagJudgement.HistoryLimited;
-        return FlagFacts.Scopes(condition.Dataset, condition.Field).FirstOrDefault(s => !Scope.Satisfies(person.AllowedScopes, s)) is { } missing
+        return FlagFacts.Scopes(condition.Dataset, condition.Field).FirstOrDefault(s => !Scope.Satisfies(granted, s)) is { } missing
             ? FlagJudgement.WithoutScope(missing)
             : null;
     }
@@ -273,6 +294,9 @@ internal sealed class FlagFactEvaluator(
 
         /// <summary>How many people were pending.</summary>
         public int Pending { get; private set; }
+
+        /// <summary>Whether a condition is judged on the overview's own reads (<see cref="JudgedOnOwnReads"/>).</summary>
+        public bool NeedsLiveReads => _conditions.Any(JudgedOnOwnReads);
 
         /// <summary>
         /// The conditions <paramref name="applicable"/> indexes for <paramref name="person"/>, read in
@@ -354,8 +378,8 @@ internal sealed class FlagFactEvaluator(
             : FlagPersonState.Judged;
 
         /// <summary>
-        /// The conditions of <paramref name="group"/>, one read's, that are judged on <paramref name="live"/>, with the
-        /// figures they are judged on; null when none are.
+        /// The conditions of <paramref name="group"/>, one read's, that are judged on <paramref name="live"/>
+        /// (<see cref="JudgedOnOwnReads"/>), with the figures they are judged on; null when none are.
         /// </summary>
         private (IReadOnlyList<int> Judged, ServedRead Read)? OnOwnReads(IReadOnlyList<int> group, FlagLiveReads live, DateTimeOffset now)
         {
@@ -424,6 +448,14 @@ internal sealed class FlagFactEvaluator(
         }
     }
 
+    /// <summary>
+    /// Whether <paramref name="condition"/> is judged on the overview's own reads of a person (<see cref="FlagLiveReads"/>)
+    /// rather than on a kept read: the current status facts, and the pump's device status facts.
+    /// </summary>
+    internal static bool JudgedOnOwnReads(FlagFactCondition condition) =>
+        condition.Dataset.Name == CurrentStatusParameters.Name
+        || (condition.Dataset.Name == DeviceStatusParameters.Name && DeviceStatusDataset.PumpFields.Contains(condition.Field.Name));
+
     /// <summary>The fields <paramref name="shared"/> ask of one read, and the scopes it is read under.</summary>
     private static (ReportReadShape Shape, IReadOnlySet<string> Granted) ShapeOf(IReadOnlyList<FlagFactCondition> shared) =>
         (new ReportReadShape([.. shared.Select(c => c.Field.Name).Distinct(StringComparer.Ordinal)]),
@@ -459,7 +491,8 @@ internal sealed class FlagFactEvaluator(
         return new FlagFigures(output.Rows.Count > 0 ? output.Rows[0] : new Dictionary<string, object?>(), window, now, readLog);
     }
 
-    private static FlagJudgement JudgeOf(FlagFactCondition condition, FlagFigures figures)
+    /// <summary><paramref name="condition"/> judged on <paramref name="figures"/>, a read of its dataset (<see cref="ReadAsync"/>).</summary>
+    internal static FlagJudgement JudgeOf(FlagFactCondition condition, FlagFigures figures)
     {
         var row = figures.Row;
         var window = condition.Fact.Kind == ReportFlagFactKind.Period ? figures.Window : null;

@@ -19,6 +19,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -31,7 +32,8 @@ public class AlertSnoozeServiceTests
     private static readonly Guid Tenant = Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc");
     private static readonly DateTime Now = new(2026, 9, 23, 3, 0, 0, DateTimeKind.Utc);
 
-    private readonly IDbContextFactory<NocturneDbContext> _factory = TestDbContextFactory.ForInMemoryDatabase($"snooze_{Guid.NewGuid()}", Tenant);
+    private readonly string _store = $"snooze_{Guid.NewGuid()}";
+    private readonly IDbContextFactory<NocturneDbContext> _factory;
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(Now));
     private readonly Mock<IAlertRepository> _repository = new();
     private readonly Mock<IAlertRuleRepository> _rules = new();
@@ -43,6 +45,8 @@ public class AlertSnoozeServiceTests
 
     public AlertSnoozeServiceTests()
     {
+        _factory = TestDbContextFactory.ForInMemoryDatabase(_store, Tenant);
+        _repository.RecordingSnoozesIn(_factory.AsNocturneFactory());
         _enricher
             .Setup(e => e.EnrichAsync(It.IsAny<SensorContext>(), It.IsAny<IEnumerable<AlertRuleSnapshot>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((SensorContext ctx, IEnumerable<AlertRuleSnapshot> _, CancellationToken _) => ctx);
@@ -66,8 +70,9 @@ public class AlertSnoozeServiceTests
             .Setup(c => c.GetLatestAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new SensorGlucose { Timestamp = Now.AddMinutes(-minutesAgo), Mgdl = mgdl, TrendRate = trendRate });
 
-    private AlertSnoozeService CreateService(ILogger<AlertRenotifier>? renotifierLogger = null) => new(
-        _factory.AsNocturneFactory(),
+    private AlertSnoozeService CreateService(
+        ILogger<AlertRenotifier>? renotifierLogger = null, INocturneDbContextFactory? contexts = null) => new(
+        contexts ?? _factory.AsNocturneFactory(),
         SettableTenantAccessor.Resolved(Tenant),
         _repository.Object,
         _broadcast.Object,
@@ -170,6 +175,40 @@ public class AlertSnoozeServiceTests
                 It.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(new[] { seeded.ExcursionId })),
                 It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task Snooze_puts_who_snoozed_and_until_when_on_the_alarms_timeline()
+    {
+        var seeded = await SeedAsync(snoozedUntil: Now.AddMinutes(50), snoozeCount: 1);
+        var member = Guid.NewGuid();
+        var grant = Guid.NewGuid();
+        var source = TestDbContextFactory.CreateInMemoryContext(_store).ActingAs(new TestAuditActor
+        {
+            SubjectId = member, AuthType = "OAuthAccessToken", TokenId = grant,
+        });
+        source.TenantId = Tenant;
+        var contexts = new TestNocturneDbContextFactory(source);
+
+        await CreateService(contexts: contexts).SnoozeAsync(seeded.InstanceId, 15, CancellationToken.None);
+
+        await using var db = await _factory.CreateDbContextAsync();
+        var recorded = await db.AlertExcursionEvents.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+        (recorded.TenantId, recorded.AlertExcursionId, recorded.AlertInstanceId, recorded.Kind, recorded.OccurredAt, recorded.SnoozedUntil)
+            .Should().Be((Tenant, seeded.ExcursionId, (Guid?)seeded.InstanceId, AlertExcursionEventKind.Snoozed, Now, (DateTime?)Now.AddMinutes(15)));
+        (recorded.ActorKind, recorded.ActorId, recorded.GrantId)
+            .Should().Be((AlertActorKind.Member, (Guid?)member, (Guid?)grant));
+    }
+
+    [Fact]
+    public async Task A_refused_snooze_puts_nothing_on_the_timeline()
+    {
+        var seeded = await SeedAsync(snoozeCount: Lifecycles.DefaultPolicy.MaxCount);
+
+        await CreateService().SnoozeAsync(seeded.InstanceId, 15, CancellationToken.None);
+
+        await using var db = await _factory.CreateDbContextAsync();
+        (await db.AlertExcursionEvents.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
     }
 
     [Fact]
@@ -290,6 +329,30 @@ public class AlertSnoozeServiceTests
         var outcome = await CreateService().SnoozeAsync(seeded.InstanceId, 15, CancellationToken.None);
 
         outcome.Result.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task A_snooze_that_loses_every_claim_fails_and_quiets_nothing()
+    {
+        var seeded = await SeedAsync();
+        _repository
+            .Setup(r => r.RecordSnoozesAsync(
+                It.IsAny<IReadOnlyList<SnoozeClaim>>(), It.IsAny<AlertActor>(), It.IsAny<DateTime>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var snooze = () => CreateService().SnoozeAsync(seeded.InstanceId, 15, CancellationToken.None);
+
+        await snooze.Should().ThrowAsync<DbUpdateConcurrencyException>();
+        _repository.Verify(r => r.RecordSnoozesAsync(
+            It.Is<IReadOnlyList<SnoozeClaim>>(c => c.Count == 1
+                && c[0] == new SnoozeClaim(seeded.InstanceId, null, 0, Now.AddMinutes(15), 1)),
+            It.IsAny<AlertActor>(), Now, It.IsAny<CancellationToken>()),
+            Times.Exactly(3), "each attempt decides again from a fresh read");
+        _repository.Verify(r => r.ExpirePendingDeliveriesAsync(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _broadcast.Verify(b => b.BroadcastAlertEventAsync(It.IsAny<string>(), It.IsAny<object>()), Times.Never);
+        _alarmRelay.Verify(
+            r => r.ClearIfQuietAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     // ---- ResumeAsync ----

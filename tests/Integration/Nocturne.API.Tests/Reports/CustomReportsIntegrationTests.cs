@@ -166,6 +166,32 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task A_goal_steps_layer_drawing_a_field_the_goals_do_not_have_is_refused_by_run_validate_and_save()
+    {
+        using var owner = Session(_slugA, _sessionA);
+        var spec = JsonSerializer.Deserialize<JsonElement>("""
+            { "version": 1, "range": { "hours": 720 }, "panels": [ { "kind": "chart", "tracks": [ { "layers": [
+              { "dataset": { "name": "goals" }, "mark": "steps", "bindings": { "y": ["nope"] } } ] } ] } ] }
+            """);
+        const string Path = "panels[0].tracks[0].layers[0].bindings.y";
+        const string Message = "'nope' is not a field here.";
+
+        foreach (var route in new[] { $"{Route}/run", $"{Route}/validate" })
+        {
+            var response = await owner.PostAsJsonAsync(route, new { spec });
+            var body = await response.Content.ReadAsStringAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            var errors = JsonSerializer.Deserialize<JsonElement>(body).GetProperty("errors");
+            errors.EnumerateArray().Should().Contain(e => e.ToString().Contains(Path) && e.ToString().Contains(Message), body);
+        }
+
+        var saved = await owner.PostAsJsonAsync(Route, new { name = "Goal steps typo", spec });
+        var savedBody = await saved.Content.ReadAsStringAsync();
+        saved.StatusCode.Should().Be(HttpStatusCode.BadRequest, savedBody);
+        JsonSerializer.Deserialize<JsonElement>(savedBody).GetProperty("errors").GetProperty(Path)[0].GetString().Should().Contain(Message);
+    }
+
+    [Fact]
     public async Task A_share_host_and_a_delegated_credential_cannot_change_saved_reports()
     {
         string shareHost;
@@ -471,6 +497,48 @@ public class CustomReportsIntegrationTests : ApiIntegrationTestBase
         {
             (await a.PutAsJsonAsync("/api/v4/audit/config", new { readAuditEnabled = false })).StatusCode.Should().Be(HttpStatusCode.OK);
         }
+    }
+
+    [Fact]
+    public async Task A_run_draws_time_in_range_each_week_and_its_last_point_is_the_figure_over_the_last_two_weeks()
+    {
+        foreach (var (sgv, age) in new[] { (140, 5), (250, 60 * 24 * 3), (65, 60 * 24 * 9), (120, 60 * 24 * 16), (180, 60 * 24 * 25) })
+            await PostGlucoseAsync(_slugA, _sessionA, sgv, TimeSpan.FromMinutes(age));
+        using var a = Session(_slugA, _sessionA);
+
+        var run = await ReadAsync(await a.PostAsJsonAsync($"{Route}/run", new
+        {
+            spec = new
+            {
+                version = 1,
+                range = new { hours = 720 },
+                panels = new object[]
+                {
+                    new
+                    {
+                        kind = "chart",
+                        tracks = new[] { new { layers = new[] { new
+                        {
+                            dataset = new { name = "rolling_figures", source = "glucose_statistics", windowDays = 14, every = "week" },
+                            mark = "line",
+                            bindings = new { x = "time", y = new[] { "timeInRangePercent" } },
+                        } } } },
+                    },
+                    new { kind = "stat_tiles", dataset = new { name = "glucose_statistics" }, range = new { hours = 336 } },
+                },
+            },
+        }), HttpStatusCode.OK);
+
+        run.GetProperty("errors").GetArrayLength().Should().Be(0);
+        var panels = run.GetProperty("result").GetProperty("panels");
+        var layer = panels[0].GetProperty("tracks")[0].GetProperty("layers")[0];
+        layer.GetProperty("status").GetString().Should().Be("ok");
+        var rows = layer.GetProperty("rows").EnumerateArray().ToList();
+        rows.Should().HaveCountGreaterThanOrEqualTo(4, "a step each week over 30 days");
+        rows.Select(r => r.GetProperty("time").GetInt64()).Should().BeInAscendingOrder();
+        rows[^1].GetProperty("timeInRangePercent").GetDouble().Should().Be(
+            panels[1].GetProperty("rows")[0].GetProperty("timeInRangePercent").GetDouble(),
+            "the last step's window is the last 14 days to the run's now, the range of the figures panel");
     }
 
     private async Task<List<(string Endpoint, int Status, string? Entities)>> ReadRunAuditRowsAsync(DateTime since)

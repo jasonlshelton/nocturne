@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Configuration;
@@ -390,13 +391,30 @@ public class ClockSettings
     public bool AllowMarkSeen { get; set; }
 
     /// <summary>
+    /// Whether whoever is at the clock can acknowledge a firing alarm, which stops its escalation for
+    /// everyone. Off by default; turning it on takes the owner's direct <c>alerts.readwrite</c>, and the
+    /// face offers it only while the owner may still give that. Needs <see cref="ShowAlerts"/>.
+    /// </summary>
+    [JsonPropertyName("allowAcknowledge")]
+    public bool AllowAcknowledge { get; set; }
+
+    /// <summary>
+    /// Whether whoever is at the clock can snooze a firing alarm that is not urgent, which silences it
+    /// for everyone on every channel for a short time. Gated as <see cref="AllowAcknowledge"/> is.
+    /// </summary>
+    [JsonPropertyName("allowSnooze")]
+    public bool AllowSnooze { get; set; }
+
+    /// <summary>
     /// Validates against the <see cref="UserDisplayPreferences"/> vocabulary. A face saved before
     /// these settings existed deserialises to the defaults, so only an explicit value can fail.
     /// </summary>
     public string? Validate() =>
         UserDisplayPreferences.Check("settings.glucoseUnits", GlucoseUnits ?? "null", UserDisplayPreferences.AllowedGlucoseUnits)
         ?? UserDisplayPreferences.Check("settings.timeFormat", TimeFormat ?? "null", UserDisplayPreferences.AllowedTimeFormats)
-        ?? (AllowMarkSeen && !ShowAlerts ? "settings.allowMarkSeen: requires showAlerts" : null);
+        ?? (AllowMarkSeen && !ShowAlerts ? "settings.allowMarkSeen: requires showAlerts" : null)
+        ?? (AllowAcknowledge && !ShowAlerts ? "settings.allowAcknowledge: requires showAlerts" : null)
+        ?? (AllowSnooze && !ShowAlerts ? "settings.allowSnooze: requires showAlerts" : null);
 }
 
 public class CreateClockFaceRequest
@@ -478,14 +496,20 @@ public class ClockGlucoseDto
 /// </summary>
 public class ClockPartAccessDto
 {
-    /// <summary>The element type.</summary>
+    /// <summary>The element type, or <c>settings</c> for a <see cref="ClockSettings"/> flag that takes a scope.</summary>
     public string Type { get; set; } = string.Empty;
 
-    /// <summary>For a chart, the <see cref="ClockChartConfig"/> flag, as the face's JSON names it; else null.</summary>
+    /// <summary>
+    /// For a chart, the <see cref="ClockChartConfig"/> flag, and for <c>settings</c>, the
+    /// <see cref="ClockSettings"/> flag, as the face's JSON names it; else null.
+    /// </summary>
     public string? Feature { get; set; }
 
     /// <summary>The scope the caller lacks to add the part, or null when the caller may add it.</summary>
     public string? MissingScope { get; set; }
+
+    /// <summary>For the <c>allowSnooze</c> setting, the longest snooze one press on a clock makes, in minutes; else null.</summary>
+    public int? SnoozeMinutes { get; set; }
 }
 
 /// <summary>
@@ -603,4 +627,48 @@ public class ClockAlertDto
     /// (docs/alerts/engine-semantics.md §6.5.6).
     /// </summary>
     public DateTime? SilencedAt { get; set; }
+
+    /// <summary>Whether someone at the clock may acknowledge it now.</summary>
+    public bool CanAcknowledge { get; set; }
+
+    /// <summary>How long someone at the clock may snooze it for now, in minutes; null when they may not.</summary>
+    public int? SnoozeMinutes { get; set; }
+
+    /// <summary>Why the face, which offers snoozing, does not offer it on this alarm; null otherwise.</summary>
+    public ClockSnoozeRefusal? SnoozeRefused { get; set; }
+
+    /// <summary>
+    /// Whether the alarm sounds now, as the tenant's in-app alarm does: a screen that plays sound
+    /// plays it while this is true.
+    /// </summary>
+    public bool Sounding { get; set; }
+
+    /// <summary>The sound a screen plays for it while <see cref="Sounding"/>; null when it does not sound.</summary>
+    public ClockAlarmSound? Sound { get; set; }
+}
+
+/// <summary>Which sound a clock plays for an alarm that sounds.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ClockAlarmSound>))]
+public enum ClockAlarmSound
+{
+    /// <summary>An urgent alarm.</summary>
+    [EnumMember(Value = "urgent"), JsonStringEnumMemberName("urgent")]
+    Urgent,
+
+    /// <summary>Any other alarm that sounds.</summary>
+    [EnumMember(Value = "alarm"), JsonStringEnumMemberName("alarm")]
+    Alarm,
+}
+
+/// <summary>Why a clock face that offers snoozing does not offer it on an alarm.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ClockSnoozeRefusal>))]
+public enum ClockSnoozeRefusal
+{
+    /// <summary>The alarm is urgent, and a clock never snoozes an urgent alarm.</summary>
+    [EnumMember(Value = "urgent"), JsonStringEnumMemberName("urgent")]
+    Urgent,
+
+    /// <summary>The alarm has been snoozed as many times as its rule allows, from anywhere.</summary>
+    [EnumMember(Value = "limit_reached"), JsonStringEnumMemberName("limit_reached")]
+    LimitReached,
 }

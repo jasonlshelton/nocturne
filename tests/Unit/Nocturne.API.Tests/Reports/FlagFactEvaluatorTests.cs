@@ -179,6 +179,7 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
             services.AddSingleton<TimeProvider>(Time);
             services.AddSingleton(auditConfig.Object);
             services.AddSingleton(_writer);
+            services.AddScoped(_ => Mock.Of<IAuditContext>(a => a.SubjectId == Viewer && a.SubjectName == "Viewer" && a.AuthType == "Session"));
             services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
             services.AddScoped(sp => Pumps(sp.GetRequiredService<ITenantAccessor>().TenantId));
             services.AddSingleton(Mock.Of<IUploaderSnapshotRepository>());
@@ -278,6 +279,8 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
                         ? Counted(during, () => Readings(tenant, from!.Value, to!.Value))
                         : Task.FromResult<IEnumerable<SensorGlucose>>(Readings(tenant, from!.Value, to!.Value));
                 });
+            glucose.Setup(g => g.CountByPatientDeviceAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
             return glucose.Object;
         }
 
@@ -487,6 +490,25 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
             Owners.TryGetValue(evaluator, out var harness) ? harness.Reads : throw new InvalidOperationException("Not a harness evaluator.");
 
         /// <summary>The figures a custom report's figures panel gives for <paramref name="person"/> over the last <paramref name="hours"/>.</summary>
+        /// <summary>Range analytics of <paramref name="person"/> over <paramref name="from"/> to <paramref name="to"/>, as the report pages read it.</summary>
+        public async Task<ReportAnalysisResult> RangeAnalyticsAsync(GlucoseReadTenant person, DateTimeOffset from, DateTimeOffset to)
+        {
+            await using var scope = TenantOverviewService.OpenTenantScope(Request, person.Tenant, historyClamped: false, "test");
+            var services = scope.ServiceProvider;
+            var reader = new RangeAnalyticsReader(
+                services.GetRequiredService<ISensorGlucoseRepository>(),
+                services.GetRequiredService<IBolusRepository>(),
+                Mock.Of<ICarbIntakeRepository>(),
+                Mock.Of<IPatientDeviceRepository>(),
+                services.GetRequiredService<IStatisticsService>(),
+                services.GetRequiredService<TenantClockResolver>(),
+                Mock.Of<IActiveProfileResolver>(),
+                services.GetRequiredService<ITargetRangeScheduleRepository>(),
+                insulinDelivery: null!,
+                Time);
+            return await reader.ReadAsync(from.UtcDateTime, to.UtcDateTime, DiabetesPopulation.Type1Adult, null, CancellationToken.None);
+        }
+
         public async Task<IReadOnlyDictionary<string, object?>> ReportAsync(GlucoseReadTenant person, string dataset, int hours)
         {
             var spec = Validator.Validate(JsonDocument.Parse($$"""
@@ -507,6 +529,19 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
 
     private static FlagFactCondition HoursSinceReading(Harness harness, double value = 1) =>
         harness.Condition("current_status", "hoursSinceReading", null, FlagComparison.Above, value, "h");
+
+    [Fact]
+    public void Only_the_current_status_and_the_pumps_facts_are_judged_on_the_overviews_own_reads()
+    {
+        var harness = new Harness();
+        var reservoir = harness.Condition("device_status", "reservoir", null, FlagComparison.Below, 20, "U");
+
+        FlagFactEvaluator.JudgedOnOwnReads(TimeBelow(harness)).Should().BeFalse();
+        FlagFactEvaluator.JudgedOnOwnReads(HoursSinceReading(harness)).Should().BeTrue();
+        FlagFactEvaluator.JudgedOnOwnReads(reservoir).Should().BeTrue();
+        harness.Evaluator.Begin([TimeBelow(harness), TimeBelowOwnRange(harness)], false).NeedsLiveReads.Should().BeFalse();
+        harness.Evaluator.Begin([TimeBelow(harness), HoursSinceReading(harness)], false).NeedsLiveReads.Should().BeTrue();
+    }
 
     // ---- figures and outcomes ----
 

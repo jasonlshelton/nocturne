@@ -1,5 +1,5 @@
 import { render } from "vitest-browser-svelte";
-import { cdp, commands, page } from "vitest/browser";
+import { cdp, commands, page, userEvent } from "vitest/browser";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import type {
@@ -60,6 +60,7 @@ vi.mock("#lib/api/generated/peopleViews.generated.remote.js", () => ({
 }));
 
 vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
+  getPersonReview: () => ({ current: undefined, error: undefined, loading: true, refresh: async () => {} }),
   getGroups: () => ({ current: [], error: undefined, loading: false, refresh: async () => {} }),
   getPerson: () => {
     throw new Error("No person is open");
@@ -172,12 +173,9 @@ function slugsShown() {
   return [...rows()].map((row) => row.dataset.person);
 }
 
-/** In the API's order for a sort: the flagged first, each part by `key`. */
-function flaggedFirstBy(people: TenantOverviewItem[], key: (person: TenantOverviewItem) => number) {
-  const flagged = people.filter((person) => (person.attention?.length ?? 0) > 0);
-  const others = people.filter((person) => (person.attention?.length ?? 0) === 0);
-  const byKey = (a: TenantOverviewItem, b: TenantOverviewItem) => key(a) - key(b);
-  return [...flagged.sort(byKey), ...others.sort(byKey)];
+/** In the API's order for a sort: everyone by `key`, the flagged among the rest. */
+function sortedBy(people: TenantOverviewItem[], key: (person: TenantOverviewItem) => number) {
+  return [...people].sort((a, b) => key(a) - key(b));
 }
 
 /** A click dispatched in the page, so the measured frames hold no round trip to the test runner. */
@@ -266,9 +264,14 @@ function watchRoster(init: MutationObserverInit) {
   return watcher;
 }
 
+/** Whether a value still pulses for its change: the pulse ends with its animation, with a change to the row of its own. */
+function aValuePulses() {
+  return page.getByTestId("people-rows").element().querySelector(".pulse-once") !== null;
+}
+
 /**
- * Resolves when the roster has changed in none of three frames in a row, so no reveal step is left to run ahead of
- * the next first-frame check.
+ * Resolves when the roster has changed in none of three frames in a row and no value still pulses, so no reveal step
+ * or pulse end is left to run ahead of the next first-frame check or inside the next watcher.
  */
 async function rosterQuiet() {
   const watcher = watchRoster(ALL_CHANGES);
@@ -277,26 +280,35 @@ async function rosterQuiet() {
     for (let quiet = 0; quiet < 3; ) {
       if (performance.now() > deadline) throw new Error("The roster kept changing for 30 seconds");
       await frame();
-      quiet = watcher.drain().length === 0 ? quiet + 1 : 0;
+      quiet = watcher.drain().length === 0 && !aValuePulses() ? quiet + 1 : 0;
     }
   } finally {
     watcher.stop();
   }
 }
 
+/**
+ * Moves the pointer to the search box. The browser keeps the pointer where the last test to move it left it, and a
+ * row that comes to rest under it opens its tooltip (ReviewBar, RowDisclosure), which changes that row with no
+ * render by the sort or the poll.
+ */
+async function pointerOffTheRoster() {
+  await userEvent.hover(page.getByTestId("people-search"));
+}
+
 /** The people whose rows `mutations` touched: inside a row, or a row added or removed. */
 function touchedRows(mutations: MutationRecord[]) {
   const touched = new Set<string>();
   const rowOf = (node: Node) =>
-    (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>("[data-person]");
+    (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>("[data-row]");
   const note = (row: HTMLElement | null | undefined) => {
-    if (row?.dataset.person) touched.add(row.dataset.person);
+    if (row?.dataset.row) touched.add(row.dataset.row);
   };
   for (const mutation of mutations) {
     note(rowOf(mutation.target));
     for (const node of [...mutation.addedNodes, ...mutation.removedNodes]) {
       note(rowOf(node));
-      if (node instanceof Element) node.querySelectorAll<HTMLElement>("[data-person]").forEach(note);
+      if (node instanceof Element) node.querySelectorAll<HTMLElement>("[data-row]").forEach(note);
     }
   }
   return touched;
@@ -354,9 +366,10 @@ describe.each(RATES)("a 300-person roster at %ix CPU", (rate) => {
       },
       () => slugsShown().indexOf(newlyFlagged.slug) < PEOPLE / 3 + 1
     );
+    await pointerOffTheRoster();
     await rosterQuiet();
 
-    const sorted = flaggedFirstBy(polled, (person) => person.latest?.mgdl ?? 0);
+    const sorted = sortedBy(polled, (person) => person.latest?.mgdl ?? 0);
     const rowsBeforeSort = new Set(rows());
     const sortWatcher = watchRoster(CHANGES_IN_PLACE);
     await record(
@@ -418,9 +431,10 @@ describe.each(RATES)("a 300-person roster at %ix CPU", (rate) => {
       },
       () => slugsShown().indexOf(newlyFlagged.slug) < PEOPLE / 3 + 1
     );
+    await pointerOffTheRoster();
     await rosterQuiet();
 
-    const byTimeInRange = flaggedFirstBy(polled, (person) => crowdIndex(person) % 50);
+    const byGmi = sortedBy(polled, (person) => crowdIndex(person) % 50);
     const rowsBeforeSort = new Set(rows());
     const sortWatcher = watchRoster(CHANGES_IN_PLACE);
     await record(
@@ -428,12 +442,12 @@ describe.each(RATES)("a 300-person roster at %ix CPU", (rate) => {
       rate,
       "sort",
       async () => {
-        click(page.getByRole("button", { name: "Time in range" }).element());
+        click(page.getByRole("button", { name: /^GMI/ }).element());
         await frame();
         overviews = { ...overviews, [requested.overview]: answerOf(polled) };
-        reviews = { ...reviews, [requested.review]: crowdReview(byTimeInRange) };
+        reviews = { ...reviews, [requested.review]: crowdReview(byGmi) };
       },
-      () => slugsShown()[0] === byTimeInRange[0].slug
+      () => slugsShown()[0] === byGmi[0].slug
     );
     expect.soft(rowsMountedSince(rowsBeforeSort), "rows mounted again by the sort").toBe(0);
     await rosterQuiet();
@@ -500,7 +514,8 @@ describe("a poll answer for a 300-person roster", () => {
     overviews = { [NO_SORT]: answerOf(people) };
     render(PeoplePage);
     await expect.poll(() => rows().length, { timeout: 60_000 }).toBe(PEOPLE);
-    await frame();
+    await pointerOffTheRoster();
+    await rosterQuiet();
 
     const unflagged = people.filter((person) => !person.attention?.length);
     const changed = unflagged.slice(0, 10).map((person) => person.slug!);

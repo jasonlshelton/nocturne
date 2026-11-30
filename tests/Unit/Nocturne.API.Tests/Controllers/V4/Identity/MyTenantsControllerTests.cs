@@ -70,7 +70,7 @@ public class MyTenantsControllerTests
     [InlineData(90)]
     public async Task A_review_is_read_for_a_supported_period(int days)
     {
-        var review = new TenantReviewResponse(default, default, default, default, [], 0);
+        var review = new TenantReviewResponse(default, default, default, default, [], 0, new(54, 70, 180, 250, 70));
         _overviewService
             .Setup(s => s.GetReviewAsync(
                 _subjectId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie, days, It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(),
@@ -109,7 +109,7 @@ public class MyTenantsControllerTests
     [MemberData(nameof(SubjectlessCredentials))]
     public async Task A_subjectless_session_is_answered_by_the_service_with_no_subject(AuthType authType)
     {
-        var review = new TenantReviewResponse(default, default, default, default, [], 0);
+        var review = new TenantReviewResponse(default, default, default, default, [], 0, new(54, 70, 180, 250, 70));
         _overviewService
             .Setup(s => s.GetReviewAsync(
                 null, It.IsAny<IReadOnlySet<string>>(), authType, 14, It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(),
@@ -215,7 +215,7 @@ public class MyTenantsControllerTests
     public async Task A_review_of_a_group_is_read_for_that_group_and_one_the_caller_is_not_in_is_not_found()
     {
         var group = Guid.CreateVersion7();
-        var review = new TenantReviewResponse(default, default, default, default, [], 0);
+        var review = new TenantReviewResponse(default, default, default, default, [], 0, new(54, 70, 180, 250, 70));
         _overviewService
             .Setup(s => s.GetGroupReviewAsync(
                 _subjectId, group, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie, 30, It.IsAny<OverviewRuleSet>(), It.IsAny<PeopleQuery>(), false, It.IsAny<CancellationToken>()))
@@ -323,6 +323,62 @@ public class MyTenantsControllerTests
                 It.IsAny<OverviewRuleSet>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
+
+    [Fact]
+    public async Task A_person_review_is_read_for_the_named_tenant_and_period()
+    {
+        var tenantId = Guid.NewGuid();
+        var review = new TenantReviewResponse(default, default, default, default, [], 0, new(54, 70, 180, 250, 70));
+        _overviewService
+            .Setup(s => s.GetPersonReviewAsync(
+                _subjectId, tenantId, It.IsAny<IReadOnlySet<string>>(), AuthType.SessionCookie, 30, false,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(review);
+
+        var result = await CreateController(Member()).GetPersonReview(tenantId, 30, CancellationToken.None);
+
+        result.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().Be(review);
+    }
+
+    [Fact]
+    public async Task A_person_review_is_refused_to_an_unauthenticated_caller_and_nothing_is_read()
+    {
+        var result = await CreateController(AuthContext.Unauthenticated())
+            .GetPersonReview(Guid.NewGuid(), 14, CancellationToken.None);
+
+        result.Result.Should().BeOfType<UnauthorizedResult>();
+        VerifyNoPersonReviewRead();
+    }
+
+    [Theory]
+    [InlineData(true, 14)]
+    [InlineData(false, 15)]
+    public async Task A_person_review_with_no_tenant_id_or_an_unsupported_period_is_a_bad_request_and_nothing_is_read(
+        bool emptyTenant, int days)
+    {
+        var result = await CreateController(Member())
+            .GetPersonReview(emptyTenant ? Guid.Empty : Guid.NewGuid(), days, CancellationToken.None);
+
+        result.Result.Should().BeOfType<ObjectResult>()
+            .Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
+        VerifyNoPersonReviewRead();
+    }
+
+    [Fact]
+    public async Task A_person_review_the_service_does_not_return_is_not_found()
+    {
+        var result = await CreateController(Member()).GetPersonReview(Guid.NewGuid(), 14, CancellationToken.None);
+
+        result.Result.Should().BeOfType<ObjectResult>()
+            .Which.StatusCode.Should().Be(StatusCodes.Status404NotFound);
+    }
+
+    private void VerifyNoPersonReviewRead() =>
+        _overviewService.Verify(
+            s => s.GetPersonReviewAsync(
+                It.IsAny<Guid?>(), It.IsAny<Guid>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<AuthType>(),
+                It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            Times.Never);
 
     private void VerifyNoPersonRead() =>
         _overviewService.Verify(
