@@ -139,8 +139,8 @@ public static class AuditedBulkDeleteExtensions
     /// The key the delete was issued against (e.g. <c>data_source=dexcom-connector</c>), recorded on
     /// the summary row — without it the row cannot say which records it covered.
     /// </param>
-    /// <param name="ct">The cancellation token.</param>
     /// <param name="duplicates">What happens to the other copies in the deleted rows' duplicate groups.</param>
+    /// <param name="ct">The cancellation token.</param>
     /// <returns>
     /// The number of records soft-deleted that the caller's history clamp shows it. The summary row
     /// counts every record deleted.
@@ -150,21 +150,20 @@ public static class AuditedBulkDeleteExtensions
         IQueryable<T> query,
         IAuditContext? auditContext,
         string scope,
-        CancellationToken ct = default,
-        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor) where T : class, ISoftDeletable
+        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor,
+        CancellationToken ct = default) where T : class, ISoftDeletable
     {
-        var (deleted, _) = await context.ExecuteInTransactionAsync(
+        return await context.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
             {
                 var deletedAt = await HistoryHorizon.StampAsync(context, token);
                 var (rows, hidden) = await ScopeAsync(context, query, duplicates, token);
                 var deleted = await SoftDeleteRowsAsync(context, rows, hidden, auditContext, deletedAt, duplicates, token);
                 await WriteBulkDeleteSummaryAsync<T>(context, deleted.Count + deleted.Hidden, scope, auditContext, token);
-                return (count: deleted.Count, deletedAt);
+                return deleted.Count;
             },
-            (attempt, token) => SoftDeleteLandedAsync<T>(context, attempt.count, attempt.deletedAt, token),
+            standsWithoutCheck: _ => false,
             ct: ct);
-        return deleted;
     }
 
     /// <summary>
@@ -176,10 +175,10 @@ public static class AuditedBulkDeleteExtensions
         IQueryable<T> query,
         IAuditContext? auditContext,
         string scope,
-        CancellationToken ct = default,
-        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor) where T : class, IAuditable, ISoftDeletable
+        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor,
+        CancellationToken ct = default) where T : class, IAuditable, ISoftDeletable
     {
-        var result = await context.AuditedSoftDeleteWithEntitiesAsync(query, auditContext, scope, ct, duplicates);
+        var result = await context.AuditedSoftDeleteWithEntitiesAsync(query, auditContext, scope, duplicates, ct);
         return new AuditedSoftDeleteResult<Guid>(
             result.Count, result.Entities.Select(IdOf).ToList(), result.Promoted);
     }
@@ -200,10 +199,10 @@ public static class AuditedBulkDeleteExtensions
         IQueryable<T> query,
         IAuditContext? auditContext,
         string scope,
-        CancellationToken ct = default,
-        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor) where T : class, IAuditable, ISoftDeletable
+        DuplicateDelete duplicates = DuplicateDelete.PromoteSurvivor,
+        CancellationToken ct = default) where T : class, IAuditable, ISoftDeletable
     {
-        var (result, _) = await context.ExecuteInTransactionAsync(async token =>
+        return await context.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
             var deletedAt = await HistoryHorizon.StampAsync(context, token);
             var (rows, hidden) = await ScopeAsync(context, query, duplicates, token);
@@ -236,26 +235,10 @@ public static class AuditedBulkDeleteExtensions
             if (collapsed)
                 await WriteBulkDeleteSummaryAsync<T>(context, deleted.Count + deleted.Hidden, scope, auditContext, token);
 
-            return (Result: new AuditedSoftDeleteResult<T>(deleted.Count, records, deleted.Promoted), DeletedAt: deletedAt);
+            return new AuditedSoftDeleteResult<T>(deleted.Count, records, deleted.Promoted);
         },
-        (attempt, token) => SoftDeleteLandedAsync<T>(context, attempt.Result.Count, attempt.DeletedAt, token),
+        standsWithoutCheck: _ => false,
         ct: ct);
-        return result;
-    }
-
-    /// <summary>
-    /// Whether a soft delete whose commit reported failure landed: its rows carry its stamp, taken by
-    /// <see cref="HistoryHorizon.StampAsync"/> at the precision it is stored at, so that it compares
-    /// equal to the stored one. With nothing deleted there is nothing to report, and the work runs again.
-    /// </summary>
-    private static async Task<bool> SoftDeleteLandedAsync<T>(
-        NocturneDbContext context, int count, DateTime deletedAt, CancellationToken ct)
-        where T : class, ISoftDeletable
-    {
-        if (count == 0)
-            return false;
-        return await context.Set<T>().IncludingDeleted()
-            .AnyAsync(e => e.DeletedAt == deletedAt, ct);
     }
 
     /// <summary>

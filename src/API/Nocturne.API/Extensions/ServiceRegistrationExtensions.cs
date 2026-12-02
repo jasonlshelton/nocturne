@@ -13,7 +13,6 @@ using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.AidDetection;
 using Nocturne.API.Services.Alerts;
-using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Auth;
@@ -25,7 +24,6 @@ using Nocturne.API.Services.SetupHub.Items;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Contracts.Content;
-using Nocturne.Core.Contracts.Reports;
 using Nocturne.Core.Contracts.Translations;
 using Nocturne.API.Services.Timezones;
 using Nocturne.API.Services.ChartData;
@@ -53,25 +51,23 @@ using Nocturne.API.Services.Telemetry;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
-using Nocturne.Core.Contracts;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Connectors.Nightscout;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.CoachMarks;
 using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Contracts.Timezones;
-using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Connectors;
-using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Events;
@@ -86,15 +82,9 @@ using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
-using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Infrastructure.Outbound;
-using Nocturne.Core.Models.V4;
-using Nocturne.Infrastructure.Data.Abstractions;
-using Nocturne.Infrastructure.Data.Repositories;
-using Nocturne.Infrastructure.Data.Repositories.V4;
-using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Shared.Services;
 using JwtOptions = Nocturne.Core.Models.Configuration.JwtOptions;
 using OidcOptions = Nocturne.Core.Models.Configuration.OidcOptions;
@@ -229,16 +219,33 @@ public static class ServiceRegistrationExtensions
     public const string StatisticsComputeRateLimitPolicy = "statistics-compute";
 
     /// <summary>
-    /// Partition key for <see cref="StatisticsComputeRateLimitPolicy"/>: the request host, lowered.
+    /// Partition key for a policy that bounds one tenant's work across all of its viewers: the request host, lowered.
     /// </summary>
     /// <remarks>
     /// A host is case-insensitive and tenant resolution lower-cases the subdomain it reads, so a
-    /// caller sending the same host in another casing reaches the same tenant. Keying on the raw
-    /// string would hand them a fresh window per variant, and the caller this policy bounds — an
-    /// anonymous share-link holder — writes the header themselves.
+    /// caller sending the same host in another casing reaches the same tenant. The caller writes the
+    /// host header, so keying on the raw string would give them a fresh partition for each casing.
     /// </remarks>
-    internal static string StatisticsComputePartitionKey(HttpContext context) =>
+    internal static string TenantHostPartitionKey(HttpContext context) =>
         context.Request.Host.Host.ToLowerInvariant();
+
+    /// <summary>
+    /// Rate-limiting policy for running a custom report: at most <see cref="CustomReportRunConcurrency"/> runs at once per
+    /// tenant host, with up to <see cref="CustomReportRunQueue"/> more waiting. A run holds up to
+    /// <see cref="Reports.Datasets.ReportRunCache.MaxHeldReadings"/> glucose points until it ends, so what this bounds is the memory the
+    /// runs of one tenant hold together.
+    /// </summary>
+    public const string CustomReportRunRateLimitPolicy = "custom-report-run";
+
+    /// <summary>The runs of one tenant host that may be in flight at once (<see cref="CustomReportRunRateLimitPolicy"/>).</summary>
+    internal const int CustomReportRunConcurrency = 2;
+
+    /// <summary>
+    /// The runs of one tenant host that may wait for a place (<see cref="CustomReportRunRateLimitPolicy"/>). One workspace
+    /// previews every block at once, up to <see cref="Reports.ReportSpec.MaxPanels"/> of them, and a second workspace or a
+    /// quick change of range adds as many again. A queued run has read nothing yet, so it holds only its request.
+    /// </summary>
+    internal const int CustomReportRunQueue = 2 * Reports.ReportSpec.MaxPanels;
 
     /// <summary>
     /// Rate-limiting policy for the anonymous alert reads and receipts of a no-account viewer: a
@@ -366,7 +373,8 @@ public static class ServiceRegistrationExtensions
     {
         var keys = new Dictionary<string, Func<HttpContext, string>>
         {
-            [StatisticsComputeRateLimitPolicy] = StatisticsComputePartitionKey,
+            [StatisticsComputeRateLimitPolicy] = TenantHostPartitionKey,
+            [CustomReportRunRateLimitPolicy] = TenantHostPartitionKey,
             [TranslationDraftsRateLimitPolicy] = TranslationDraftPartitionKey,
             [NoAccountAlertsRateLimitPolicy] = NoAccountAlertsPartitionKey,
             [ClockFaceDataRateLimitPolicy] = ClockFaceDataPartitionKey,
@@ -554,6 +562,23 @@ public static class ServiceRegistrationExtensions
                             PermitLimit = 60,
                             Window = TimeSpan.FromMinutes(1),
                             QueueLimit = 0,
+                        }
+                    )
+            );
+
+            // A run that finds the tenant already running its limit waits its turn, oldest first, and
+            // one past the queue is refused. A queued run has read nothing, so it holds only its
+            // request; the memory a run holds is what the limit bounds.
+            options.AddPolicy(
+                CustomReportRunRateLimitPolicy,
+                context =>
+                    RateLimitPartition.GetConcurrencyLimiter(
+                        partitionKey: partitionKeys[CustomReportRunRateLimitPolicy](context),
+                        factory: _ => new ConcurrencyLimiterOptions
+                        {
+                            PermitLimit = CustomReportRunConcurrency,
+                            QueueLimit = CustomReportRunQueue,
+                            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
                         }
                     )
             );
@@ -1082,6 +1107,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<AidSystemMetricsReader>();
         services.AddScoped<InsulinDeliveryReader>();
         services.AddScoped<RangeAnalyticsReader>();
+        services.AddScoped<PunchCardReader>();
 
         // V4 Decomposers
         services.AddScoped<IEntryDecomposer, EntryDecomposer>();
@@ -1095,6 +1121,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<ApsSnapshotCurvesJob>();
         services.AddScheduledJob<TempBasalOriginCorroborationJob>();
         services.AddScheduledJob<RefoldCutShortPumpModeSpansJob>();
+        services.AddScheduledJob<RefoldCareLinkPumpClockSpansJob>();
         services.AddScoped<IActivityDecomposer, ActivityDecomposer>();
         services.AddScoped<IProfileDecomposer, ProfileDecomposer>();
         services.AddScoped<IRawMmolProfileDetector, RawMmolProfileDetector>();
@@ -1320,6 +1347,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IConnectionService, ConnectionService>();
         services.AddSingleton<ISecretEncryptionService, SecretEncryptionService>();
         services.AddScoped<IConnectorConfigurationService, ConnectorConfigurationService>();
+        services.AddConnectorConfigurationView();
         services.AddScoped<IConnectorStateStore, ConnectorStateStore>();
         services.AddScoped<PlatformSettingsService>();
         services.AddScoped<IConnectorSyncService, ConnectorSyncService>();
@@ -1327,6 +1355,7 @@ public static class ServiceRegistrationExtensions
         // One process-wide gate shared by every connector caller, so a manual sync and the
         // scheduled poller agree on which (tenant, connector) keys are in flight.
         services.TryAddSingleton<TenantRunGuard>();
+        services.TryAddSingleton<ConnectorResponseCaptureStore>();
         // Singleton: holds the in-memory job registry so a reset started by one request can be
         // polled by later requests. Creates its own DI scopes for the scoped reset engine.
         services.AddSingleton<IConnectorCursorResetJobService, ConnectorCursorResetJobService>();

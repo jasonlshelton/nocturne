@@ -695,11 +695,13 @@ msgstr "Actograma con navegación mediante teclado"
 #. 0: element.hours || 3
 #. 0: element.hours || 3
 #. 0: preview.hours
+#. 0: h
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/actogram/Actogram.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
+#: src/lib/utils/duration.svelte.ts
 #, python-brace-format
 msgid "{0}h"
 msgstr "{0} h"
@@ -2083,10 +2085,12 @@ msgstr "Minutos por delante"
 #. 0: minutes
 #. 0: element.minutesAhead || 30
 #. 0: minutes
+#. 0: m
 #: src/lib/components/alerts/AlertBanner.svelte
 #: src/lib/components/alerts/CriticalAlertTakeover.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
+#: src/lib/utils/duration.svelte.ts
 #, python-brace-format
 msgid "{0}m"
 msgstr "{0} min"
@@ -8245,6 +8249,7 @@ msgstr "Ordenar: añadidos recientemente"
 
 #. 0: idx + 1; 1: REPORTS.length
 #. 0: current; 1: total
+#. 0: formatNumber(count.met); 1: formatNumber(count.judged)
 #. 0: r.wentBelowRange ?? 0; 1: plural(r.wentBelowRangeObserved ?? 0, ["# event", "# events"])
 #. 0: tracked; 1: nights
 #. 0: state.filteredFoods.length; 1: state.foods.length
@@ -8252,6 +8257,7 @@ msgstr "Ordenar: añadidos recientemente"
 #. 0: filteredRows.length; 1: allRows.length
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/coach-marks/copy.svelte.ts
+#: src/lib/components/people/GoalsCount.svelte
 #: src/lib/components/reports/loop-analysis/EventMetricsTable.svelte
 #: src/lib/components/reports/sleep/SleepWeeklyBreakdown.svelte
 #: src/routes/(authenticated)/food/+page.svelte
@@ -25835,7 +25841,9 @@ msgid "{0} of {1} connectors synced"
 msgstr "{0} de {1} conectores sincronizados"
 
 #. 0: result.durationMs
+#. 0: ms
 #: src/lib/components/connectors/ManualSyncDialog.svelte
+#: src/lib/utils/duration.svelte.ts
 #, python-brace-format
 msgid "{0}ms"
 msgstr "{0} ms"
@@ -28050,20 +28058,15 @@ msgstr "Ningún ciclo del algoritmo de este intervalo estableció las basales te
 msgid "Nothing measured in this range"
 msgstr "No hay mediciones en este intervalo"
 
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-msgid "# min"
-msgid_plural "# min"
-msgstr[0] "# min"
-msgstr[1] "# min"
+#~ msgid "# min"
+#~ msgid_plural "# min"
+#~ msgstr[0] "# min"
+#~ msgstr[1] "# min"
 
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-#: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
-msgid "# h"
-msgid_plural "# h"
-msgstr[0] "# h"
-msgstr[1] "# h"
+#~ msgid "# h"
+#~ msgid_plural "# h"
+#~ msgstr[0] "# h"
+#~ msgstr[1] "# h"
 
 #. 0: value
 #: src/lib/components/reports/loop-analysis/LoopHealthBody.svelte
@@ -40696,17 +40699,13 @@ msgstr "No se han podido importar {0} registros."
 msgid "Less than 1 minute remaining"
 msgstr "Queda menos de 1 minuto"
 
-#. 0: Math.round(minutes)
-#: src/lib/components/migration/TimeRemaining.svelte
 #, python-brace-format
-msgid "About {0} min remaining"
-msgstr "Quedan unos {0} min"
+#~ msgid "About {0} min remaining"
+#~ msgstr "Quedan unos {0} min"
 
-#. 0: Math.floor(minutes / 60); 1: Math.round(minutes % 60)
-#: src/lib/components/migration/TimeRemaining.svelte
 #, python-brace-format
-msgid "About {0} h {1} min remaining"
-msgstr "Quedan unas {0} h y {1} min"
+#~ msgid "About {0} h {1} min remaining"
+#~ msgstr "Quedan unas {0} h y {1} min"
 
 #: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
 msgid "Could not look for the import."
@@ -48146,11 +48145,11 @@ msgstr ""
 
 #: src/lib/components/connectors/AddConnectionDialog.svelte
 msgid "Sign in again to connect an app or create an API token."
-msgstr ""
+msgstr "Vuelve a iniciar sesión para conectar una aplicación o crear un token de API."
 
 #: src/lib/components/connectors/DataSourceSelectionView.svelte
 msgid "Sign in again to connect an app."
-msgstr ""
+msgstr "Vuelve a iniciar sesión para conectar una aplicación."
 
 #: src/lib/components/members/GuestLinksSection.svelte
 msgid "Sign in again to make a guest link."
@@ -48394,7 +48393,7 @@ msgstr ""
 
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 msgid "<0/> Keep this connection"
-msgstr ""
+msgstr "<0/> Conservar esta conexión"
 
 #. 0: secretInUseStopsAt
 #: src/lib/components/connectors/ConnectorSetup.svelte
@@ -48404,7 +48403,7 @@ msgstr ""
 #. 0: savedSecretStopsAt
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Your access ends on {0}. This credential stops then."
-msgstr ""
+msgstr "Tu acceso termina el {0}. A partir de entonces, esta credencial dejará de funcionar."
 
 #: src/lib/components/alerts/AlertRuleRow.svelte
 msgid "Waiting"
@@ -49058,15 +49057,15 @@ msgstr ""
 #: src/lib/components/connectors/ConnectorDangerZone.svelte
 #: src/lib/components/connectors/DataSourceManageDialog.svelte
 msgid "Only members who can manage this site's settings can delete synced data."
-msgstr ""
+msgstr "Solo los miembros que pueden gestionar los ajustes de este sitio pueden borrar los datos sincronizados."
 
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Only members who can manage this site's settings can sign in to CareLink."
-msgstr ""
+msgstr "Solo los miembros que pueden gestionar los ajustes de este sitio pueden iniciar sesión en CareLink."
 
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Only members who can set up this site's data sources can configure or enable this connector."
-msgstr ""
+msgstr "Solo los miembros que pueden configurar las fuentes de datos de este sitio pueden configurar o activar este conector."
 
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Saving a Nightscout API secret here does not create an API secret for uploaders."
@@ -53159,7 +53158,7 @@ msgstr ""
 
 #: src/lib/components/connectors/ConnectorDetailsDialog.svelte
 msgid "Historical sync is not supported for this connector."
-msgstr ""
+msgstr "Este conector no admite la sincronización histórica."
 
 #: src/lib/components/connectors/HistoryReach.svelte
 msgid "A date range with no start date gets the last # hour of data."
@@ -55441,6 +55440,10 @@ msgstr ""
 
 #: src/lib/components/goals/GoalStrip.svelte
 #: src/lib/components/goals/GoalsPage.svelte
+#: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/PersonGoals.svelte
+#: src/lib/components/people/ReviewRow.svelte
+#: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/navigation/app-navigation.svelte.ts
 msgid "Goals"
 msgstr ""
@@ -55473,7 +55476,7 @@ msgstr ""
 
 #: src/lib/components/goals/GoalsPage.svelte
 msgid "Could not get the goals. Try again."
-msgstr ""
+msgstr "No se han podido cargar los objetivos. Vuelve a intentarlo."
 
 #. 0: selectedGoal.label; 1: formatNumber(selectedGoal.days)
 #: src/lib/components/goals/GoalsPage.svelte
@@ -55750,11 +55753,11 @@ msgstr ""
 
 #: src/lib/components/goals/GoalEditor.svelte
 msgid "Add a goal"
-msgstr ""
+msgstr "Añadir un objetivo"
 
 #: src/lib/components/goals/GoalEditor.svelte
 msgid "Propose a goal"
-msgstr ""
+msgstr "Proponer un objetivo"
 
 #: src/lib/components/goals/GoalEditor.svelte
 msgid "Set goal"
@@ -55772,7 +55775,7 @@ msgstr ""
 
 #: src/lib/components/goals/GoalEditorForm.svelte
 msgid "Could not save the goal. Try again."
-msgstr ""
+msgstr "No se ha podido guardar el objetivo. Vuelve a intentarlo."
 
 #: src/lib/components/goals/GoalEditorForm.svelte
 msgid "Could not get the measures. Try again."
@@ -55832,11 +55835,11 @@ msgstr ""
 
 #: src/lib/components/goals/GoalProposalAnswer.svelte
 msgid "Could not accept the proposal. Try again."
-msgstr ""
+msgstr "No se ha podido aceptar la propuesta. Vuelve a intentarlo."
 
 #: src/lib/components/goals/GoalProposalAnswer.svelte
 msgid "Could not decline the proposal. Try again."
-msgstr ""
+msgstr "No se ha podido rechazar la propuesta. Vuelve a intentarlo."
 
 #: src/lib/components/goals/GoalProposalAnswer.svelte
 msgid "Accept this next step?"
@@ -55927,7 +55930,7 @@ msgstr ""
 
 #: src/lib/components/goals/goal-editor-phrases.svelte.ts
 msgid "The goal changed after this page got it. Try again."
-msgstr ""
+msgstr "El objetivo ha cambiado desde que se cargó esta página. Vuelve a intentarlo."
 
 #: src/lib/components/goals/goal-editor-phrases.svelte.ts
 msgid "Only an owner of this site can accept, decline or retire a goal."
@@ -55976,4 +55979,74 @@ msgstr ""
 #. 0: terms
 #: src/lib/components/goals/goal-phrases.svelte.ts
 msgid "The goal in force ({0}) moves to Past goals. Its record stays."
+msgstr ""
+
+#. 0: h; 1: m
+#: src/lib/utils/duration.svelte.ts
+msgid "{0}h {1}m"
+msgstr ""
+
+#: src/lib/utils/duration.svelte.ts
+msgid "< 1m"
+msgstr ""
+
+#. 0: (ms / 1000).toFixed(2)
+#: src/lib/utils/duration.svelte.ts
+msgid "{0}s"
+msgstr ""
+
+#. 0: formatMinutesDuration(minutes)
+#: src/lib/components/migration/TimeRemaining.svelte
+msgid "About {0} remaining"
+msgstr "Tiempo restante aproximado: {0}"
+
+#: src/lib/components/people/GoalsCount.svelte
+msgid "Loading goals"
+msgstr ""
+
+#: src/lib/components/people/GoalsCount.svelte
+#: src/lib/components/people/PersonGoals.svelte
+msgid "The goals did not load."
+msgstr ""
+
+#: src/lib/components/people/GoalsCount.svelte
+#: src/lib/components/people/PersonGoals.svelte
+msgid "None set"
+msgstr ""
+
+#: src/lib/components/people/GoalsCount.svelte
+msgid "Not judged"
+msgstr ""
+
+#: src/lib/components/people/PersonGoals.svelte
+msgid "<0/> You do not have access to this person's reports."
+msgstr ""
+
+#: src/lib/components/people/PersonGoals.svelte
+msgid "Loading progress…"
+msgstr ""
+
+#: src/lib/components/people/PersonGoals.svelte
+msgid "The progress did not load."
+msgstr ""
+
+#: src/lib/components/people/person-goals.svelte.ts
+msgid "# goal is not judged"
+msgid_plural "# goals are not judged"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/people/person-goals.svelte.ts
+msgid "# goal met"
+msgid_plural "# goals met"
+msgstr[0] ""
+msgstr[1] ""
+
+#. 0: formatNumber(count.met); 1: plural(count.judged, ["# goal met", "# goals met"])
+#: src/lib/components/people/person-goals.svelte.ts
+msgid "{0} of {1}."
+msgstr ""
+
+#: src/lib/components/people/person-goals.svelte.ts
+msgid "Each goal uses its own number of days, not the period of this list."
 msgstr ""

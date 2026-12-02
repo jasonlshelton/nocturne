@@ -1,15 +1,19 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.CareLink.Mappers;
 using Nocturne.Connectors.CareLink.Models;
+using Nocturne.Connectors.CareLink.Utilities;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
@@ -26,6 +30,7 @@ public class CareLinkConnectorService
 {
     private readonly IConnectorConfigurationService _configService;
     private readonly ITimezoneTimelineService? _timezoneTimelineService;
+    private readonly ITherapySettingsResolver? _therapySettings;
     private readonly CareLinkSensorGlucoseMapper _sgMapper;
 
     private string? _cachedBleVersion;
@@ -36,17 +41,19 @@ public class CareLinkConnectorService
         HttpClient httpClient,
         IConnectorServerResolver<CareLinkConnectorConfiguration> serverResolver,
         CareLinkAuthTokenProvider tokenProvider,
-        IConnectorConfigurationService configService,
+        [FromKeyedServices(ConnectorServiceKeys.Configuration)] IConnectorConfigurationService configService,
         ILogger<CareLinkConnectorService> logger,
         IRetryDelayStrategy retryDelayStrategy,
         IConnectorPublisher? publisher = null,
         ITimezoneTimelineService? timezoneTimelineService = null,
-        TimeProvider? timeProvider = null
+        TimeProvider? timeProvider = null,
+        ITherapySettingsResolver? therapySettings = null
     )
         : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, publisher, timeProvider)
     {
         _configService = configService ?? throw new ArgumentNullException(nameof(configService));
         _timezoneTimelineService = timezoneTimelineService;
+        _therapySettings = therapySettings;
         _sgMapper = new CareLinkSensorGlucoseMapper(logger);
     }
 
@@ -104,13 +111,72 @@ public class CareLinkConnectorService
         var activeTypes = ResolveActiveTypes(request, config);
         var isStale = IsDataStale(data);
 
-        await PublishSensorGlucoseStepAsync(data, config, activeTypes, isStale, result, cancellationToken);
-        await PublishDeviceStatusStepAsync(data, config, activeTypes, result, cancellationToken);
-        await PublishAlarmStepAsync(data, config, activeTypes, result, cancellationToken);
-        await PublishReservoirChangeStepAsync(data, config, activeTypes, result, cancellationToken);
-        await PublishTreatmentsStepAsync(data, config, activeTypes, result, cancellationToken);
+        double? pumpOffsetMs = (await ResolvePumpOffsetAsync(data, result, cancellationToken))?.Ms;
+
+        if (pumpOffsetMs is { } ms)
+        {
+            await PublishSensorGlucoseStepAsync(data, ms, config, activeTypes, isStale, result, cancellationToken);
+            await PublishDeviceStatusStepAsync(data, ms, config, activeTypes, result, cancellationToken);
+            await PublishAlarmStepAsync(data, ms, config, activeTypes, result, cancellationToken);
+        }
+        await PublishLevelRiseStepAsync(CareLinkLevelRise.Reservoir, data, config, activeTypes, result, cancellationToken);
+        await PublishLevelRiseStepAsync(CareLinkLevelRise.PumpBattery, data, config, activeTypes, result, cancellationToken);
+        if (pumpOffsetMs is { } treatmentMs)
+            await PublishTreatmentsStepAsync(data, treatmentMs, config, activeTypes, result, cancellationToken);
 
         return result;
+    }
+
+    /// <summary>
+    ///     Resolves the offset the sync reads pump times with, and logs how it was found. Null when
+    ///     neither the payload's server time nor the tenant's time zone gives one: the records that
+    ///     carry a pump time are then not published, since any offset would be a guess, and the run
+    ///     fails with the reason so the tenant's connector does not read as healthy.
+    /// </summary>
+    private async Task<CareLinkPumpOffset?> ResolvePumpOffsetAsync(
+        CareLinkData data, SyncResult result, CancellationToken ct)
+    {
+        (TenantZone? Zone, bool ReadFailed) tenantZone = (null, false);
+        if (!CareLinkPumpOffset.HasServerTime(data.CurrentServerTime))
+            tenantZone = await ReadTenantZoneAsync(ct);
+
+        var offset = CareLinkPumpOffset.Resolve(data.MedicalDeviceTime, data.CurrentServerTime, tenantZone.Zone);
+        if (offset is null)
+        {
+            var reason = !UploaderTimestamp.TryParse(data.MedicalDeviceTime, out _)
+                ? "its pump time does not read"
+                : tenantZone.ReadFailed
+                    ? "the tenant's time zone could not be read"
+                    : "the tenant has no time zone for that time";
+            _logger.LogWarning(
+                "[{ConnectorSource}] The CareLink payload has no server time and {Reason} (pump time '{PumpTime}'); skipping the records that carry a pump time",
+                ConnectorSource, reason, data.MedicalDeviceTime);
+            result.Success = false;
+            result.Errors.Add($"The CareLink payload has no server time and {reason}, so the records that carry a pump time were not stored");
+            return null;
+        }
+
+        _logger.LogDebug(
+            "[{ConnectorSource}] Pump offset {OffsetMinutes} min from {OffsetSource}; quarter-hour rounding residual {ResidualMinutes} min; pumpCommunicationState {PumpCommunicationState}",
+            ConnectorSource, offset.Ms / 60_000, offset.Source, offset.ResidualMinutes, data.PumpCommunicationState);
+        return offset;
+    }
+
+    /// <summary>
+    ///     The tenant's zone history and profile zone. A read that fails gives no zone, so the sync skips
+    ///     the records that carry a pump time rather than guess one.
+    /// </summary>
+    private async Task<(TenantZone? Zone, bool ReadFailed)> ReadTenantZoneAsync(CancellationToken ct)
+    {
+        try
+        {
+            return (await TenantZone.ReadAsync(_timezoneTimelineService, _therapySettings, ct), false);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+        {
+            _logger.LogWarning(ex, "[{ConnectorSource}] Failed to read the tenant time zone", ConnectorSource);
+            return (null, true);
+        }
     }
 
     /// <summary>
@@ -215,6 +281,7 @@ public class CareLinkConnectorService
     /// </summary>
     private async Task PublishSensorGlucoseStepAsync(
         CareLinkData data,
+        double pumpOffsetMs,
         CareLinkConnectorConfiguration config,
         HashSet<SyncDataType> activeTypes,
         bool isStale,
@@ -237,7 +304,7 @@ public class CareLinkConnectorService
         try
         {
             await PublishRecordTypeAsync(result, activeTypes,
-                _sgMapper.Map(data), config, cancellationToken);
+                _sgMapper.Map(data, pumpOffsetMs), config, cancellationToken);
         }
         catch (HttpRequestException ex)
         {
@@ -258,6 +325,7 @@ public class CareLinkConnectorService
     /// </summary>
     private async Task PublishDeviceStatusStepAsync(
         CareLinkData data,
+        double pumpOffsetMs,
         CareLinkConnectorConfiguration config,
         HashSet<SyncDataType> activeTypes,
         SyncResult result,
@@ -270,7 +338,7 @@ public class CareLinkConnectorService
         try
         {
             List<Nocturne.Core.Models.DeviceStatus> deviceStatuses =
-                CareLinkDeviceStatusMapper.Map(data) is { } deviceStatus ? [deviceStatus] : [];
+                CareLinkDeviceStatusMapper.Map(data, pumpOffsetMs) is { } deviceStatus ? [deviceStatus] : [];
 
             await PublishRecordTypeAsync(result, activeTypes,
                 deviceStatuses, config, cancellationToken);
@@ -297,6 +365,7 @@ public class CareLinkConnectorService
     /// </summary>
     private async Task PublishAlarmStepAsync(
         CareLinkData data,
+        double pumpOffsetMs,
         CareLinkConnectorConfiguration config,
         HashSet<SyncDataType> activeTypes,
         SyncResult result,
@@ -307,9 +376,7 @@ public class CareLinkConnectorService
 
         try
         {
-            var pumpOffsetMs = Utilities.CareLinkTimestampParser.CalculatePumpOffsetMs(
-                data.MedicalDeviceTime ?? "", data.CurrentServerTime);
-            var systemEvent = CareLinkSystemEventMapper.Map(data.LastAlarm, pumpOffsetMs, data.CurrentServerTime);
+            var systemEvent = CareLinkSystemEventMapper.Map(data.LastAlarm, pumpOffsetMs);
             if (systemEvent != null)
                 await PublishRecordTypeAsync(result, activeTypes,
                     [systemEvent], config, cancellationToken,
@@ -326,9 +393,9 @@ public class CareLinkConnectorService
     }
 
     /// <summary>
-    ///     Publishes a reservoir change when the level rose since the last pump upload the connector
-    ///     remembers (<see cref="CareLinkReservoirChangeMapper"/>), then remembers this one. Without a
-    ///     state store there is no earlier reading and nothing is published.
+    ///     Publishes the change <paramref name="rise"/> reads (<see cref="CareLinkLevelRise"/>) when the
+    ///     level rose since the last pump upload the connector remembers, then remembers this one.
+    ///     Without a state store there is no earlier reading and nothing is published.
     /// </summary>
     /// <remarks>
     ///     The remembered reading moves on only once the change it shows has reached the tenant, and
@@ -336,7 +403,8 @@ public class CareLinkConnectorService
     ///     the rise is measured from. The change is written as live whatever the source has stored,
     ///     because it is always a current one and a backfill write starts no tracker.
     /// </remarks>
-    private async Task PublishReservoirChangeStepAsync(
+    private async Task PublishLevelRiseStepAsync(
+        CareLinkLevelRise rise,
         CareLinkData data,
         CareLinkConnectorConfiguration config,
         HashSet<SyncDataType> activeTypes,
@@ -346,55 +414,57 @@ public class CareLinkConnectorService
         if (!activeTypes.Contains(SyncDataType.DeviceEvents))
             return;
 
-        if (CareLinkReservoirChangeMapper.Read(data) is not { } current)
+        if (rise.Read(data) is not { } current)
             return;
 
-        var (wasRead, previous) = await ReadStateBestEffortAsync<(bool, CareLinkReservoirReading?)>(
-            "read the last reservoir level; recording no reservoir change",
+        var (wasRead, previous) = await ReadStateBestEffortAsync<(bool, CareLinkLevelReading?)>(
+            $"read the last {rise.Consumable} level; recording no {rise.Consumable} change",
             (false, null),
-            async () => (true, await VendorStateAsync<CareLinkReservoirReading>(
-                CareLinkReservoirChangeMapper.StateKey, cancellationToken)),
+            async () => (true, await VendorStateAsync<CareLinkLevelReading>(rise.StateKey, cancellationToken)),
             cancellationToken);
 
-        if (!wasRead || !CareLinkReservoirChangeMapper.IsNewer(previous, current))
+        if (!wasRead || !rise.IsNewer(previous, current))
             return;
 
-        if (CareLinkReservoirChangeMapper.Map(previous, current, data.MedicalDeviceFamily) is { } change)
+        if (rise.Map(previous, current, data.MedicalDeviceFamily) is { } change)
         {
             _logger.LogInformation(
-                "[{ConnectorSource}] Reservoir level rose from {Before} U to {After} U; recording a reservoir change",
-                ConnectorSource, previous!.Units, current.Units);
+                "[{ConnectorSource}] The {Consumable} level rose from {Before} to {After} {Unit}; recording a {EventType}",
+                ConnectorSource, rise.Consumable, previous!.Level, current.Level, rise.Unit, change.EventType);
 
             try
             {
                 var published = await PublishRecordTypeAsync(result, activeTypes,
                     new List<Nocturne.Core.Models.V4.DeviceEvent> { change }, config, cancellationToken,
-                    context: "from a rise in the reservoir level",
+                    context: $"from a rise in the {rise.Consumable} level",
                     origin: WriteOrigin.Live);
                 if (!published)
                     return;
             }
             catch (HttpRequestException ex)
             {
-                _logger.LogError(ex, "[{ConnectorSource}] Error publishing the reservoir change", ConnectorSource);
-                result.Success = false;
-                result.Errors.Add($"Reservoir change error: {ex.Message}");
+                FailLevelRise(rise, ex, result);
                 return;
             }
             catch (InvalidOperationException ex)
             {
-                _logger.LogError(ex, "[{ConnectorSource}] Error publishing the reservoir change", ConnectorSource);
-                result.Success = false;
-                result.Errors.Add($"Reservoir change error: {ex.Message}");
+                FailLevelRise(rise, ex, result);
                 return;
             }
         }
 
-        if (CareLinkReservoirChangeMapper.ShouldRemember(previous, current))
+        if (rise.ShouldRemember(previous, current))
             await WriteStateBestEffortAsync(
-                "record the reservoir level",
-                () => SetVendorStateAsync(CareLinkReservoirChangeMapper.StateKey, current, cancellationToken),
+                $"record the {rise.Consumable} level",
+                () => SetVendorStateAsync(rise.StateKey, current, cancellationToken),
                 cancellationToken);
+    }
+
+    private void FailLevelRise(CareLinkLevelRise rise, Exception ex, SyncResult result)
+    {
+        _logger.LogError(ex, "[{ConnectorSource}] Error publishing the {Consumable} change", ConnectorSource, rise.Consumable);
+        result.Success = false;
+        result.Errors.Add($"{char.ToUpperInvariant(rise.Consumable[0])}{rise.Consumable[1..]} change error: {ex.Message}");
     }
 
     /// <summary>
@@ -404,6 +474,7 @@ public class CareLinkConnectorService
     /// </summary>
     private async Task PublishTreatmentsStepAsync(
         CareLinkData data,
+        double pumpOffsetMs,
         CareLinkConnectorConfiguration config,
         HashSet<SyncDataType> activeTypes,
         SyncResult result,
@@ -411,9 +482,6 @@ public class CareLinkConnectorService
     {
         try
         {
-            var pumpOffsetMs = Utilities.CareLinkTimestampParser.CalculatePumpOffsetMs(
-                data.MedicalDeviceTime ?? "", data.CurrentServerTime);
-
             await PublishRecordTypeAsync(result, activeTypes,
                 CareLinkTreatmentMapper.MapBoluses(data, pumpOffsetMs), config, cancellationToken);
 
@@ -455,7 +523,7 @@ public class CareLinkConnectorService
 
         try
         {
-            var iana = Utilities.CareLinkTimezoneResolver.ResolveIana(data.ClientTimeZoneName);
+            var iana = CareLinkTimezoneResolver.ResolveIana(data.ClientTimeZoneName);
             if (iana is null)
             {
                 if (!string.IsNullOrWhiteSpace(data.ClientTimeZoneName))
@@ -799,7 +867,7 @@ public class CareLinkConnectorService
             _logger.LogInformation("[{ConnectorSource}] Persisted updated refresh token", ConnectorSource);
             _initialRefreshToken = currentRefreshToken;
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, ct))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to persist refresh token", ConnectorSource);
         }
@@ -843,7 +911,7 @@ public class CareLinkConnectorService
     /// </summary>
     private static bool IsDataStale(CareLinkData data)
     {
-        if (data.CurrentServerTime == 0 || data.LastMedicalDeviceDataUpdateServerTime == 0)
+        if (!CareLinkPumpOffset.HasServerTime(data.CurrentServerTime) || data.LastMedicalDeviceDataUpdateServerTime == 0)
             return false;
 
         var ageMins = (data.CurrentServerTime - data.LastMedicalDeviceDataUpdateServerTime) / 60_000.0;

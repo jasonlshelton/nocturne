@@ -12,8 +12,16 @@ export function formatMinutesDuration(totalMinutes: number): string {
   const total = Math.max(0, Math.round(totalMinutes));
   const h = Math.floor(total / 60);
   const m = total % 60;
-  if (h === 0) return `${m}m`;
-  if (m === 0) return `${h}h`;
+  // The unit letters are translated: a reader's locale spells hours and minutes its own way.
+  if (h === 0) {
+    // @wc-include
+    return `${m}m`;
+  }
+  if (m === 0) {
+    // @wc-include
+    return `${h}h`;
+  }
+  // @wc-include
   return `${h}h ${m}m`;
 }
 
@@ -26,7 +34,9 @@ export function formatCountdown(
   endsAt: Date | string,
   now: number
 ): string | null {
-  const msLeft = new Date(endsAt).getTime() - now;
+  const end = toDate(endsAt);
+  if (!end) return null;
+  const msLeft = end.getTime() - now;
   if (msLeft <= 0) return null;
   return formatMinutesDuration(Math.floor(msLeft / 60_000));
 }
@@ -48,7 +58,11 @@ export function formatElapsedDuration(
 
   const to = toDate(end);
   const minutes = ((to ? to.getTime() : Date.now()) - from.getTime()) / 60_000;
-  return minutes < 1 ? "< 1m" : formatMinutesDuration(minutes);
+  if (minutes < 1) {
+    // @wc-include
+    return "< 1m";
+  }
+  return formatMinutesDuration(minutes);
 }
 
 /**
@@ -61,6 +75,10 @@ export function formatElapsedMs(
   absent = "N/A"
 ): string {
   if (ms == null) return absent;
-  if (ms < 1000) return `${ms}ms`;
+  if (ms < 1000) {
+    // @wc-include
+    return `${ms}ms`;
+  }
+  // @wc-include
   return `${(ms / 1000).toFixed(2)}s`;
 }

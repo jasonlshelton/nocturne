@@ -29,7 +29,7 @@ namespace Nocturne.API.Tests.Integration;
 /// are stored through the real folds, their arrivals and the spans are then set to a shape stored then, and
 /// the job rebuilds the suspensions from S1 to the run out of the records alone.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Six)]
 [Trait("Category", "Integration")]
 public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTestBase
 {
@@ -154,8 +154,8 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
     /// failed run wrote and leave them as the latest rows deleted: the user's end and note are kept.
     /// </summary>
     [Theory]
-    [InlineData(nameof(IStateSpanRepository.CarryPumpSuspensionsAsync), 3)]
-    [InlineData(nameof(IStateSpanRepository.KeepPumpSuspensionEndsAsync), 1)]
+    [InlineData(nameof(IStateSpanRepository.CarryPumpModeSpansAsync), 3)]
+    [InlineData(nameof(IStateSpanRepository.KeepPumpModeSpanEndsAsync), 1)]
     public async Task A_rebuild_that_fails_once_keeps_the_users_end_and_note(string failing, int call)
     {
         var tenant = await UserEndedAsync();
@@ -314,7 +314,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
         var carries = 0;
 
         var (resets, failedFrom) = await RunJobFailingOnceAsync(
-            tenant, method => method.Name == nameof(IStateSpanRepository.CarryPumpSuspensionsAsync) && ++carries == 1,
+            tenant, method => method.Name == nameof(IStateSpanRepository.CarryPumpModeSpansAsync) && ++carries == 1,
             inputsPerRun: 2);
 
         resets.Should().Be(1);
@@ -700,7 +700,7 @@ public class RefoldCutShortPumpModeSpansJobIntegrationTests : ApiIntegrationTest
             await using var scope = TenantJobScope.Open(Fixture.Services, tenant, $"job:{JobName}");
             var services = new Intercepting(scope.ServiceProvider, method =>
             {
-                if (method.Name == nameof(IStateSpanRepository.ResetPumpSuspensionsAsync))
+                if (method.Name == nameof(IStateSpanRepository.ResetPumpModeSpansAsync))
                     resets++;
                 return !thrown && failsAt(method);
             });

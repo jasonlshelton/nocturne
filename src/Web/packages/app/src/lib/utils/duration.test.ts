@@ -4,7 +4,7 @@ import {
   formatElapsedDuration,
   formatElapsedMs,
   formatMinutesDuration,
-} from "./duration";
+} from "./duration.svelte";
 
 describe("formatMinutesDuration", () => {
   it("renders zero and negatives as 0m", () => {
@@ -45,6 +45,10 @@ describe("formatCountdown", () => {
   it("floors to the whole minute instead of rounding", () => {
     expect(formatCountdown(at(59 * 60_000 + 59_900), now)).toBe("59m");
     expect(formatCountdown(at(60 * 60_000 - 1 + 3_600_000), now)).toBe("1h 59m");
+  });
+
+  it("is null for a time that is not a date", () => {
+    expect(formatCountdown("not a date", now)).toBeNull();
   });
 
   it("drops the minutes when exactly whole hours are left", () => {

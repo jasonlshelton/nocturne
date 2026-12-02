@@ -6,11 +6,15 @@ import {
   GlucoseStatus,
   OverviewRuleSet,
   TenantOverviewAttentionKind,
+  TenantOverviewGoalsState,
   TenantPersonEntryKind,
   type TenantOverviewResponse,
   type TenantPersonDetail,
 } from "@nocturne/api-client";
+import { makeGoal, makeProgress } from "#lib/components/goals/goal-fixtures.js";
 import { makeDetail, makePerson, minutesAgo } from "./people-fixtures.js";
+import { handlers } from "./people-overview-mock.js";
+import { pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const overview = $state<{ data: TenantOverviewResponse | undefined }>({
   data: undefined,
@@ -27,6 +31,8 @@ const reads = vi.hoisted(() => ({
   refreshed: [] as string[],
   rules: [] as unknown[],
   reviews: [] as { tenantId: string; days: number }[],
+  goals: [] as unknown[],
+  overviews: [] as { goals?: boolean | null }[],
 }));
 
 const nav = vi.hoisted(() => ({ address: new URL("http://localhost/") }));
@@ -40,45 +46,32 @@ vi.mock("$app/navigation", () => ({
 
 vi.mock("#lib/websocket/websocket-client.svelte.js", () => import("./people-socket-fixture.svelte.js"));
 
-vi.mock("#lib/api/generated/myTenants.generated.remote.js", () => ({
-  getGroups: () => ({ current: [], error: undefined, loading: false, refresh: async () => {} }),
-  getOverview: () => ({
-    get current() {
-      return overview.data;
+vi.mock(
+  "#lib/api/generated/myTenants.generated.remote.js",
+  () => import("./people-overview-mock.js")
+);
+
+handlers.overview = (request) => {
+  reads.overviews.push(request);
+  return remoteQuery(() => overview.data);
+};
+handlers.review = pendingQuery;
+handlers.personReview = (args) => {
+  reads.reviews.push(args);
+  return pendingQuery();
+};
+handlers.person = ({ tenantId, rules, goals }) => {
+  reads.opened.push(tenantId);
+  reads.rules.push(rules);
+  reads.goals.push(goals);
+  return remoteQuery(() => response.data, {
+    error: () => response.error,
+    loading: () => !response.data,
+    refresh: () => {
+      reads.refreshed.push(tenantId);
     },
-    error: undefined,
-    loading: false,
-    refresh: async () => {},
-  }),
-  getReview: () => ({
-    current: undefined,
-    error: undefined,
-    loading: true,
-    refresh: async () => {},
-  }),
-  getPersonReview: (args: { tenantId: string; days: number }) => {
-    reads.reviews.push(args);
-    return { current: undefined, error: undefined, loading: true, refresh: async () => {} };
-  },
-  getPerson: ({ tenantId, rules }: { tenantId: string; rules?: unknown }) => {
-    reads.opened.push(tenantId);
-    reads.rules.push(rules);
-    return {
-      get current() {
-        return response.data;
-      },
-      get error() {
-        return response.error;
-      },
-      get loading() {
-        return !response.data;
-      },
-      refresh: async () => {
-        reads.refreshed.push(tenantId);
-      },
-    };
-  },
-}));
+  });
+};
 
 import PeoplePage from "./PeoplePage.svelte";
 
@@ -118,6 +111,8 @@ beforeEach(async () => {
   reads.refreshed = [];
   reads.rules = [];
   reads.reviews = [];
+  reads.goals = [];
+  reads.overviews = [];
 });
 
 afterEach(() => {
@@ -153,6 +148,55 @@ describe("selecting a person", () => {
 
     await expect.element(panel()).toBeVisible();
     expect(row("bob").getAttribute("aria-current")).toBe("true");
+  });
+
+  it("reads the open person with their goals, and lists each goal with its value, distance and change", async () => {
+    const goal = makeGoal({ value: 70, progress: makeProgress({ value: 54, distance: -16, previousValue: 66, change: -12 }) });
+    response.data = makeDetail({
+      ...bob,
+      goals: { state: TenantOverviewGoalsState.Judged, goals: [goal], met: 0, judged: 1, notJudged: 0 },
+    });
+    openAt("?person=bob");
+
+    await expect.element(panel().getByRole("heading", { name: "Goals" })).toBeVisible();
+    await expect
+      .element(panel().getByTestId("person-goal-statement"))
+      .toHaveTextContent("54%. 16 points below the goal. Down 12 points from the previous 14 days.");
+    await expect.element(panel().getByTestId("goal-pin")).toHaveAttribute("data-head", "hollow");
+    expect(reads.goals.length).toBeGreaterThan(0);
+    expect(reads.goals).toEqual(reads.goals.map(() => true));
+  });
+
+  it("reads the open person again soon while their goals are still being read", async () => {
+    const goal = makeGoal({ progress: undefined });
+    response.data = makeDetail({
+      ...bob,
+      goals: { state: TenantOverviewGoalsState.Pending, goals: [goal], met: 0, judged: 0, notJudged: 1 },
+    });
+    openAt("?person=bob");
+
+    await expect.element(panel().getByText("Loading progress…")).toBeVisible();
+    expect(reads.refreshed).toEqual([]);
+    await expect.poll(() => reads.refreshed, { timeout: 9_000 }).toContain("id-bob");
+  }, 15_000);
+
+  it("asks the list for goals only while the Review lens shows the Goals column", async () => {
+    openAt("");
+    await expect.element(page.getByText("Amy").first()).toBeVisible();
+    expect(reads.overviews.length).toBeGreaterThan(0);
+    expect(reads.overviews.every((request) => request.goals === undefined)).toBe(true);
+  });
+
+  it("asks the list for no goals in the Review lens's own columns", async () => {
+    openAt("?lens=review");
+    await expect.element(page.getByText("Amy").first()).toBeVisible();
+    expect(reads.overviews.every((request) => request.goals === undefined)).toBe(true);
+  });
+
+  it("asks the list for goals in the Review lens with the Goals column", async () => {
+    openAt("?lens=review&cols=time-in-ranges.goals");
+    await expect.element(page.getByText("Amy").first()).toBeVisible();
+    expect(reads.overviews.at(-1)?.goals).toBe(true);
   });
 
   it("reads the open person with the viewer's own flag rules, as the list does", async () => {
