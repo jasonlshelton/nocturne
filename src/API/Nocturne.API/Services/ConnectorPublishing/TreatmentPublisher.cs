@@ -34,7 +34,6 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     private readonly IDeviceEventRepository _deviceEventRepository;
     private readonly IPatientInsulinRepository _patientInsulinRepository;
     private readonly IBasalRateResolver _basalRateResolver;
-    private readonly ITherapySettingsResolver _therapySettingsResolver;
     private readonly IPatientDeviceStamper _patientDeviceStamper;
 
     public TreatmentPublisher(
@@ -49,7 +48,6 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         IDeviceEventRepository deviceEventRepository,
         IPatientInsulinRepository patientInsulinRepository,
         IBasalRateResolver basalRateResolver,
-        ITherapySettingsResolver therapySettingsResolver,
         IPatientDeviceStamper patientDeviceStamper,
         IAuditContext auditContext,
         PublishSkipTally skips,
@@ -68,7 +66,6 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         _deviceEventRepository = deviceEventRepository ?? throw new ArgumentNullException(nameof(deviceEventRepository));
         _patientInsulinRepository = patientInsulinRepository ?? throw new ArgumentNullException(nameof(patientInsulinRepository));
         _basalRateResolver = basalRateResolver ?? throw new ArgumentNullException(nameof(basalRateResolver));
-        _therapySettingsResolver = therapySettingsResolver ?? throw new ArgumentNullException(nameof(therapySettingsResolver));
         _patientDeviceStamper = patientDeviceStamper ?? throw new ArgumentNullException(nameof(patientDeviceStamper));
     }
 
@@ -207,6 +204,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// so downstream chart code emits the correct overlay. In either case, overwrite
     /// <see cref="TempBasal.ScheduledRate"/> with the resolved programmed rate (some connectors
     /// copy Rate into ScheduledRate, which makes the chart's reference line track the algorithm).
+    /// A record with no schedule in force at its start is left as it is.
     /// </summary>
     private async Task<int> ReclassifyScheduledAlgorithmicBasalsAsync(
         List<TempBasal> records,
@@ -221,11 +219,6 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             .ToList();
         if (scheduledRecords.Count == 0) return 0;
 
-        // Without therapy settings on file, the resolver falls back to a hardcoded default and
-        // would mass-reclassify every record. Skip — we don't yet know what the schedule is.
-        if (!await _therapySettingsResolver.HasDataAsync(cancellationToken))
-            return 0;
-
         var minMills = scheduledRecords.Min(r => r.StartMills);
         var maxMills = scheduledRecords.Max(r => r.StartMills);
 
@@ -235,7 +228,9 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         var reclassified = 0;
         foreach (var record in scheduledRecords)
         {
-            var programmedRate = resolve(record.StartMills);
+            if (resolve(record.StartMills) is not { } programmedRate)
+                continue;
+
             record.ScheduledRate = programmedRate;
 
             if (record.Rate is { } rate && Math.Abs(rate - programmedRate) > rateTolerance)
@@ -445,7 +440,9 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     /// <summary>
     /// Finds an existing <see cref="PatientInsulin"/> by name and compatible role, or creates one
     /// from the <see cref="TreatmentInsulinContext"/> catalog data. Returns a new context with the
-    /// real <c>PatientInsulinId</c> populated.
+    /// real <c>PatientInsulinId</c> populated. A context with no curve of its own takes the found
+    /// insulin's, so a record reads the action time the person set for that insulin, unless that
+    /// curve is one an earlier release invented (<see cref="PatientInsulin.HoldsAnInventedGlookoCurve"/>).
     /// </summary>
     private async Task<TreatmentInsulinContext> ResolveOrCreatePatientInsulinAsync(
         TreatmentInsulinContext context,
@@ -464,15 +461,20 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             (i.Role == role || i.Role == InsulinRole.Both));
 
         if (existing != null)
-            return context with { PatientInsulinId = existing.Id };
+            return context.Dia > 0 || existing.HoldsAnInventedGlookoCurve()
+                ? context with { PatientInsulinId = existing.Id }
+                : context with
+                {
+                    PatientInsulinId = existing.Id,
+                    Dia = existing.Dia,
+                    Peak = existing.Peak,
+                    Curve = existing.Curve,
+                    Concentration = existing.Concentration,
+                };
 
         // Auto-create a PatientInsulin from the catalog data in the context
         var formulation = InsulinCatalog.GetAll()
             .FirstOrDefault(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-
-        // Check if a primary already exists for this role (including Role.Both entries)
-        var hasPrimary = cache.Any(i =>
-            i.IsPrimary && (i.Role == role || i.Role == InsulinRole.Both));
 
         var newInsulin = new PatientInsulin
         {
@@ -488,10 +490,12 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             Concentration = context.Concentration,
             Role = role == InsulinRole.Basal ? InsulinRole.Basal : InsulinRole.Bolus,
             IsCurrent = true,
-            IsPrimary = !hasPrimary,
         };
+        newInsulin.IsPrimary = newInsulin.TakesPrimaryAmong(cache);
 
         var created = await _patientInsulinRepository.CreateAsync(newInsulin, origin, ct);
+        if (created.IsPrimary)
+            await _patientInsulinRepository.SetPrimaryAsync(created.Id, ct);
         cache.Add(created);
 
         Logger.LogInformation(

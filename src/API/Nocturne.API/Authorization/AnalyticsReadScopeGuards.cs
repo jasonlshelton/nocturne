@@ -73,9 +73,10 @@ internal static class ChartDataReadScopeGuard
             data.CarbMarkers = [];
             data.BasalInjectionMarkers = [];
             data.OverrideSpans = [];
+            data.TemporaryTargetSpans = [];
             data.TempBasalSpans = [];
             data.BasalDeliverySpans = [];
-            data.DefaultBasalRate = 0;
+            data.DefaultBasalRate = null;
             data.MaxBasalRate = 0;
             data.MinIob = 0;
             data.MaxIob = 0;
@@ -269,6 +270,7 @@ internal static class WidgetSummaryReadScopeGuard
         {
             data.Iob = 0;
             data.IobKnown = false;
+            data.NoInsulinActionTime = false;
             data.Cob = 0;
             data.CobKnown = false;
             data.BasalInjection = null;

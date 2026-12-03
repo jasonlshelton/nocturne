@@ -607,7 +607,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
             _logger.LogDebug(
                 "IOB compute @ {Now}: boluses={BolusCount}, tempBasals={TempBasalCount}, result.Iob={Iob}, source={Source}",
                 now, inputs.Boluses.Count, inputs.TempBasals.Count, result.Iob, result.Source ?? "(none)");
-            return result.Iob.ToDecimal();
+            return result.Iob?.ToDecimal();
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
@@ -624,8 +624,8 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                 inputs.CarbIntakes, inputs.Boluses, inputs.TempBasals, inputs.Suspensions, now.ToMills(), live: live, ct: ct);
             _logger.LogDebug(
                 "COB compute @ {Now}: carbIntakes={CarbCount}, result.Cob={Cob}, source={Source}",
-                now, inputs.CarbIntakes.Count, result.Cob, result.Source ?? "(none)");
-            return result.Cob.ToDecimal();
+                now, inputs.CarbIntakes.Count, result?.Cob, result?.Source ?? "(none)");
+            return result?.Cob.ToDecimal();
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
@@ -749,13 +749,13 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
         var newestStored = (await _deps.StateSpans.GetStateSpansAsync(
                 StateSpanCategory.PumpMode, from: now, count: 1, cancellationToken: ct))
             .ToList();
-        var covered = current.Select(s => s.State).ToHashSet(StringComparer.Ordinal);
+        var covered = current.Select(ModeKey).ToHashSet(StringComparer.Ordinal);
         var sent = (IReadOnlyList<StateSpan>)
         [
             .. current,
             .. StartingAhead(ahead, now)
-                .Where(s => !covered.Contains(s.State))
-                .GroupBy(s => s.State, StringComparer.Ordinal)
+                .Where(s => !covered.Contains(ModeKey(s)))
+                .GroupBy(ModeKey, StringComparer.Ordinal)
                 .Select(g => g.MinBy(s => s.StartTimestamp)!),
         ];
         var newest = newestStored.FirstOrDefault()?.StartTimestamp;
@@ -777,6 +777,12 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                 .Where(s => s.Metadata.IsFromDeviceStatus() && (s.EndTimestamp is null || s.EndTimestamp > s.StartTimestamp)),
         ];
 
+    /// <summary>
+    /// The name of the mode a span's state names (<see cref="PumpModeLines.ModeOf"/>), or the state as written
+    /// when it names none: the key <see cref="ActivePumpModes"/> lists a span under.
+    /// </summary>
+    private static string? ModeKey(StateSpan span) => PumpModeLines.ModeOf(span.State)?.ToString() ?? span.State;
+
     private static IEnumerable<StateSpan> StartingAhead(IEnumerable<StateSpan> spans, DateTime now) =>
         spans.Where(s => s.StartTimestamp > now && s.StartTimestamp <= AlertReadings.Bound(now));
 
@@ -785,21 +791,22 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
     private sealed record PumpModeSpans(IReadOnlyList<StateSpan> Sent, SpansRead? Read);
 
     /// <summary>
-    /// Every span <see cref="ReadPumpModeSpansAsync"/> sent, its state as written. Spans of different modes
+    /// Every span <see cref="ReadPumpModeSpansAsync"/> sent, its state as the name of the mode it names
+    /// (<see cref="PumpModeLines.ModeOf"/>), or as written when it names none. Spans of different modes
     /// overlap (a Suspended span runs on top of an Automatic or Manual one), so none is chosen over another; the
     /// engine reads the entry for the mode each leaf names.
     /// </summary>
     private static IReadOnlyList<PumpModeSnapshot> ActivePumpModes(IReadOnlyList<StateSpan> spans) =>
         spans
             .Where(s => s.State is { Length: > 0 })
-            .OrderBy(s => s.StartTimestamp)
-            .ThenBy(s => s.State, StringComparer.Ordinal)
-            .Select(s => new PumpModeSnapshot(s.State!, s.StartTimestamp))
+            .Select(s => new PumpModeSnapshot(ModeKey(s)!, s.StartTimestamp))
+            .OrderBy(m => m.StartedAt)
+            .ThenBy(m => m.Mode, StringComparer.Ordinal)
             .ToList();
 
     private static StateSpan? OpenSuspension(IReadOnlyList<StateSpan> spans) =>
         spans
-            .Where(s => string.Equals(s.State, nameof(PumpModeState.Suspended), StringComparison.Ordinal))
+            .Where(s => PumpModeLines.IsSuspension(s.State))
             .MaxBy(s => s.StartTimestamp);
 
     /// <summary>

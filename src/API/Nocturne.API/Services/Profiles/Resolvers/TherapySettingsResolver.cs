@@ -44,14 +44,17 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
         _logger = logger;
     }
 
-    public async Task<double> GetDIAAsync(long timeMills, string? specProfile = null, CancellationToken ct = default) =>
+    public async Task<double?> GetDIAAsync(long timeMills, string? specProfile = null, CancellationToken ct = default) =>
         (await ResolveDiaAsync(timeMills, specProfile, ct)).Hours;
 
     public async Task<InsulinActionTime> GetActionTimeAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
     {
         var (source, hours, primaryBolus) = await ResolveDiaAsync(timeMills, specProfile, ct);
-        primaryBolus ??= await _insulinRepo.GetPrimaryBolusInsulinAsync(ct);
-        return new InsulinActionTime(source, hours, primaryBolus?.Name);
+        var named = primaryBolus ?? await _insulinRepo.GetPrimaryBolusInsulinAsync(ct);
+        if (named is null && source == InsulinActionTimeSource.Unset)
+            named = (await _insulinRepo.GetCurrentAsync(ct))
+                .FirstOrDefault(i => i.Dia <= 0 && i.Role is InsulinRole.Bolus or InsulinRole.Both);
+        return new InsulinActionTime(source, hours, named?.Name);
     }
 
     /// <summary>The primary bolus insulin is returned only when the chain reached it.</summary>
@@ -59,7 +62,7 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
     /// Schedules an activation was uploaded with come from an AID that manages the profile, so their
     /// DIA stands as an externally managed profile's does.
     /// </remarks>
-    private async Task<(InsulinActionTimeSource Source, double Hours, PatientInsulin? PrimaryBolus)> ResolveDiaAsync(
+    private async Task<(InsulinActionTimeSource Source, double? Hours, PatientInsulin? PrimaryBolus)> ResolveDiaAsync(
         long timeMills, string? specProfile, CancellationToken ct)
     {
         if (specProfile is null
@@ -83,7 +86,7 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
 
         return settings is { Dia: > 0 }
             ? (InsulinActionTimeSource.Profile, settings.Dia, primaryBolus)
-            : (InsulinActionTimeSource.Default, TherapySnapshot.DefaultDia, primaryBolus);
+            : (InsulinActionTimeSource.Unset, null, primaryBolus);
     }
 
     /// <summary>

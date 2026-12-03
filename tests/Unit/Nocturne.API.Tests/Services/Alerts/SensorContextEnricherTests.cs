@@ -276,6 +276,31 @@ public class SensorContextEnricherTests
     }
 
     [Fact]
+    public async Task AnUnknownIobAndCob_AreUnknownFacts()
+    {
+        var enricher = BuildEnricher();
+        _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobResult());
+        _cobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((CobResult?)null);
+        var rule = MakeRule(AlertConditionType.Composite, """
+        {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            { "type": "iob", "iob": { "operator": ">", "value": 1 } },
+            { "type": "cob", "cob": { "operator": ">", "value": 10 } }
+          ]
+        }
+        """);
+
+        var enriched = await enricher.EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.IobUnits.Should().BeNull();
+        enriched.CobGrams.Should().BeNull();
+    }
+
+    [Fact]
     public async Task IobAndCob_share_one_treatment_fetch()
     {
         var enricher = BuildEnricher();
@@ -792,6 +817,37 @@ public class SensorContextEnricherTests
             new PumpModeSnapshot("Suspended", now.AddMinutes(-1)));
     }
 
+    [Theory]
+    [InlineData("suspended")]
+    [InlineData("SUSPENDED")]
+    public async Task A_suspension_stored_in_another_case_is_sent_as_Suspended(string state)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        SpansStored(PumpSpan(state, now.AddMinutes(-5)), PumpSpan("automatic", now.AddMinutes(-60)));
+
+        var modes = await PumpModesFor("Suspended");
+
+        modes.Should().Equal(
+            new PumpModeSnapshot("Automatic", now.AddMinutes(-60)),
+            new PumpModeSnapshot("Suspended", now.AddMinutes(-5)));
+    }
+
+    [Theory]
+    [InlineData("suspended")]
+    [InlineData("SuSpEnDeD")]
+    public async Task A_suspension_stored_in_another_case_is_the_open_suspension(string state)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PumpSnapshot { Timestamp = now.AddMinutes(-2) });
+        SpansStored(PumpSpan(state, now.AddMinutes(-3)));
+        var rule = MakeRule(AlertConditionType.PumpSuspended, SuspendedRule);
+
+        var enriched = await BuildEnricher().EnrichAsync(BaseContext(), new[] { rule }, CancellationToken.None);
+
+        enriched.ActivePumpSuspension!.StartedAt.Should().Be(now.AddMinutes(-3));
+    }
+
     [Fact]
     public async Task Two_spans_of_one_mode_are_both_sent()
     {
@@ -828,6 +884,7 @@ public class SensorContextEnricherTests
 
     private const string SuspendedRule = """{"schema_version":2,"is_active":true}""";
     private const string SuspendedModeRule = """{"schema_version":2,"mode":"Suspended","is_active":true}""";
+    private const string ManualModeRule = """{"schema_version":2,"mode":"Manual","is_active":true}""";
     private const string SuspendedFiveMinutesRule = """{"schema_version":2,"is_active":true,"for_minutes":5}""";
     private const string SuspendedModeFiveMinutesRule = """{"schema_version":2,"mode":"Suspended","is_active":true,"for_minutes":5}""";
 
@@ -1400,6 +1457,32 @@ public class SensorContextEnricherTests
             new PumpModeSnapshot("Suspended", now.AddMinutes(2)));
     }
 
+    [Fact]
+    public async Task A_mode_open_now_is_listed_without_its_span_dated_ahead_whatever_the_case_of_either()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(PumpSpan("Manual", now.AddMinutes(2)), PumpSpan("manual", now.AddMinutes(-10)));
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            BaseContext(), [MakeRule(AlertConditionType.PumpState, ManualModeRule)], CancellationToken.None);
+
+        enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Manual", now.AddMinutes(-10)));
+    }
+
+    [Fact]
+    public async Task A_mode_not_open_now_is_listed_once_by_its_soonest_span_ahead_whatever_the_case_of_each()
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        PumpIsFresh();
+        SpansStored(PumpSpan("MANUAL", now.AddMinutes(4)), PumpSpan("manual", now.AddMinutes(2)));
+
+        var enriched = await BuildEnricher().EnrichAsync(
+            BaseContext(), [MakeRule(AlertConditionType.PumpState, ManualModeRule)], CancellationToken.None);
+
+        enriched.ActivePumpModes.Should().Equal(new PumpModeSnapshot("Manual", now.AddMinutes(2)));
+    }
+
     private static readonly AlertRuleSnapshot[] PumpSuspensionRules =
     [
         MakeRule(AlertConditionType.PumpSuspended, SuspendedRule),
@@ -1711,7 +1794,7 @@ public class SensorContextEnricherTests
             .ReturnsAsync((decimal?)null);
         var deps2 = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
-                _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
+                _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
                 TestTenantCache.Create(partition: null),
                 NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object, _cobCalculator.Object, _treatmentService.Object,
@@ -2644,7 +2727,7 @@ public class SensorContextEnricherTests
         var deps = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
                 _tempBasalRepository.Object, _carbIntakeRepository.Object,
-                Mock.Of<ITherapyTimelineResolver>(), _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
+                Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
                 iobCobCache ?? TestTenantCache.Create(partition: null), NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object,
             _cobCalculator.Object,

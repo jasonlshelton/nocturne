@@ -907,7 +907,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -1041,12 +1042,31 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "alertsPerDay",
+     "label": "Nocturne alerts per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
     "time"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "alertsPerDay"
+     ],
+     "onRequest": []
+    },
     {
      "name": "table",
      "columns": [
@@ -1055,7 +1075,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -1115,6 +1136,81 @@
     }
    ],
    "defaultRangeHours": 168,
+   "maxRangeHours": 2160,
+   "rangeLimit": "This data covers at most 90 days.",
+   "maxReadsPerReport": 16,
+   "seriesField": null,
+   "seriesParameter": null,
+   "defaultSeriesCount": null
+  },
+  {
+   "name": "aid_use",
+   "label": "AID use",
+   "description": "",
+   "requiredScope": "devices.read",
+   "permitted": true,
+   "parameters": {},
+   "fields": [
+    {
+     "name": "aidActivePercent",
+     "label": "AID active",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "aidRunningPercent",
+     "label": "AID running",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "aidCoveredPercent",
+     "label": "AID pump time",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    }
+   ],
+   "xKinds": [],
+   "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "aidActivePercent",
+      "aidRunningPercent",
+      "aidCoveredPercent"
+     ],
+     "onRequest": []
+    },
+    {
+     "name": "table",
+     "columns": [
+      "aidActivePercent",
+      "aidRunningPercent",
+      "aidCoveredPercent"
+     ],
+     "onRequest": []
+    }
+   ],
+   "marks": [],
+   "defaultRangeHours": 336,
    "maxRangeHours": 2160,
    "rangeLimit": "This data covers at most 90 days.",
    "maxReadsPerReport": 16,
@@ -1190,7 +1286,8 @@
       "delivered",
       "scheduled",
       "origin"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -1367,7 +1464,8 @@
       "weight",
       "bodyFat",
       "leanMass"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -1555,12 +1653,31 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "compressionLowsPerDay",
+     "label": "Compression lows per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
     "time"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "compressionLowsPerDay"
+     ],
+     "onRequest": []
+    },
     {
      "name": "table",
      "columns": [
@@ -1569,7 +1686,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -1715,7 +1833,8 @@
       "siteHoursLeft",
       "insulinOnBoard",
       "carbsOnBoard"
-     ]
+     ],
+     "onRequest": []
     },
     {
      "name": "table",
@@ -1725,7 +1844,8 @@
       "siteHoursLeft",
       "insulinOnBoard",
       "carbsOnBoard"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [],
@@ -1947,7 +2067,8 @@
       "cob",
       "targetLow",
       "targetHigh"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -2343,7 +2464,8 @@
       "totalBasal",
       "totalCarbs",
       "partial"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -2646,7 +2768,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -2793,7 +2916,8 @@
       "pumpBattery",
       "uploaderBattery",
       "sensorAgeHours"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -2997,7 +3121,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -4910,7 +5035,8 @@
       "netInsulin",
       "gramsPerUnit",
       "summary"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -5240,7 +5366,8 @@
       "inRange",
       "high",
       "veryHigh"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -5519,6 +5646,30 @@
      "setting": false
     },
     {
+     "name": "targetLow",
+     "label": "Consensus target range low",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": true
+    },
+    {
+     "name": "targetHigh",
+     "label": "Consensus target range high",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": "mean",
+     "marker": null,
+     "setting": true
+    },
+    {
      "name": "sentence",
      "label": "Sentence",
      "kind": "category",
@@ -5553,6 +5704,10 @@
       "aboveTightRange",
       "high",
       "veryHigh"
+     ],
+     "onRequest": [
+      "targetLow",
+      "targetHigh"
      ]
     }
    ],
@@ -5893,7 +6048,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -6093,7 +6249,8 @@
       "iob",
       "cob",
       "basalRate"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -6603,6 +6760,198 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "gri",
+     "label": "Glycemic risk index",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "highMinutesPerDay",
+     "label": "Time high per day",
+     "kind": "number",
+     "unit": "min",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "highEpisodesPerDay",
+     "label": "High episodes per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "lowMinutesPerDay",
+     "label": "Time low per day",
+     "kind": "number",
+     "unit": "min",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "lowEpisodesPerDay",
+     "label": "Low episodes per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "median",
+     "label": "Median glucose",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "lbgi",
+     "label": "LBGI",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "hbgi",
+     "label": "HBGI",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "mage",
+     "label": "MAGE",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "conga",
+     "label": "CONGA",
+     "kind": "number",
+     "unit": "mg/dL",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "adrr",
+     "label": "ADRR",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "basalPerDay",
+     "label": "Basal per day",
+     "kind": "number",
+     "unit": "U",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "bolusesPerDay",
+     "label": "Manual boluses per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "icr",
+     "label": "Carb ratio",
+     "kind": "number",
+     "unit": "g/U",
+     "description": "",
+     "scope": "treatments.read",
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "daysWithData",
+     "label": "Days with data",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "readingsPerDay",
+     "label": "Readings per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [],
@@ -6630,6 +6979,24 @@
       "tdd",
       "basalPercent",
       "carbsPerDay"
+     ],
+     "onRequest": [
+      "gri",
+      "highMinutesPerDay",
+      "highEpisodesPerDay",
+      "lowMinutesPerDay",
+      "lowEpisodesPerDay",
+      "median",
+      "lbgi",
+      "hbgi",
+      "mage",
+      "conga",
+      "adrr",
+      "basalPerDay",
+      "bolusesPerDay",
+      "icr",
+      "daysWithData",
+      "readingsPerDay"
      ]
     },
     {
@@ -6655,6 +7022,24 @@
       "tdd",
       "basalPercent",
       "carbsPerDay"
+     ],
+     "onRequest": [
+      "gri",
+      "highMinutesPerDay",
+      "highEpisodesPerDay",
+      "lowMinutesPerDay",
+      "lowEpisodesPerDay",
+      "median",
+      "lbgi",
+      "hbgi",
+      "mage",
+      "conga",
+      "adrr",
+      "basalPerDay",
+      "bolusesPerDay",
+      "icr",
+      "daysWithData",
+      "readingsPerDay"
      ]
     }
    ],
@@ -6722,6 +7107,30 @@
      "aggregate": "max",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "meanHeartRate",
+     "label": "Mean heart rate",
+     "kind": "number",
+     "unit": "bpm",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "heartRateDaysPercent",
+     "label": "Days with heart rate",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
@@ -6729,13 +7138,22 @@
    ],
    "panelKinds": [
     {
+     "name": "stat_tiles",
+     "columns": [
+      "meanHeartRate",
+      "heartRateDaysPercent"
+     ],
+     "onRequest": []
+    },
+    {
      "name": "table",
      "columns": [
       "time",
       "bpm",
       "bpmMin",
       "bpmMax"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -6971,7 +7389,8 @@
      "columns": [
       "day",
       "hba1c"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -7117,6 +7536,18 @@
      "aggregate": "mean",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "checksPerDay",
+     "label": "Meter checks per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
@@ -7124,11 +7555,19 @@
    ],
    "panelKinds": [
     {
+     "name": "stat_tiles",
+     "columns": [
+      "checksPerDay"
+     ],
+     "onRequest": []
+    },
+    {
      "name": "table",
      "columns": [
       "time",
       "meterGlucose"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -7283,6 +7722,12 @@
         "format": "date",
         "title": "To",
         "description": "The last day, yyyy-MM-dd, counted."
+       },
+       "label": {
+        "type": "string",
+        "title": "Label",
+        "description": "The period's name, as the report shows it. Optional; 'Period A' or 'Period B' when missing.",
+        "maxLength": 200
        }
       },
       "required": [
@@ -7307,6 +7752,12 @@
         "format": "date",
         "title": "To",
         "description": "The last day, yyyy-MM-dd, counted."
+       },
+       "label": {
+        "type": "string",
+        "title": "Label",
+        "description": "The period's name, as the report shows it. Optional; 'Period A' or 'Period B' when missing.",
+        "maxLength": 200
        }
       },
       "required": [
@@ -7470,7 +7921,8 @@
       "unit",
       "verdict",
       "color"
-     ]
+     ],
+     "onRequest": []
     },
     {
      "name": "table",
@@ -7486,7 +7938,8 @@
       "unit",
       "verdict",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [],
@@ -7709,7 +8162,8 @@
       "tdd",
       "basalPercent",
       "carbsPerDay"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -7999,7 +8453,8 @@
       "time",
       "trendRate",
       "noise"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -8410,7 +8865,8 @@
       "noValueReason",
       "rejected",
       "rejections"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -8683,6 +9139,30 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "overnightSleep",
+     "label": "Overnight sleep",
+     "kind": "number",
+     "unit": "h",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "sleepNightsPercent",
+     "label": "Nights with sleep",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
@@ -8691,6 +9171,14 @@
     "day"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "overnightSleep",
+      "sleepNightsPercent"
+     ],
+     "onRequest": []
+    },
     {
      "name": "table",
      "columns": [
@@ -8704,7 +9192,8 @@
       "remSleep",
       "awake",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -8927,7 +9416,8 @@
       "hrv",
       "spo2",
       "breathingRate"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -9197,7 +9687,8 @@
       "hrv",
       "spo2",
       "breathingRate"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -9493,7 +9984,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -9641,7 +10133,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -9739,6 +10232,30 @@
      "aggregate": "sum",
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "stepsPerDay",
+     "label": "Steps per day",
+     "kind": "number",
+     "unit": "steps",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "stepDaysPercent",
+     "label": "Days with steps",
+     "kind": "percent",
+     "unit": "%",
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
@@ -9746,11 +10263,20 @@
    ],
    "panelKinds": [
     {
+     "name": "stat_tiles",
+     "columns": [
+      "stepsPerDay",
+      "stepDaysPercent"
+     ],
+     "onRequest": []
+    },
+    {
      "name": "table",
      "columns": [
       "time",
       "steps"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -9948,12 +10474,44 @@
      "aggregate": null,
      "marker": null,
      "setting": false
+    },
+    {
+     "name": "alarmsPerDay",
+     "label": "Alarms per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
+    },
+    {
+     "name": "warningsPerDay",
+     "label": "Warnings per day",
+     "kind": "number",
+     "unit": null,
+     "description": "",
+     "scope": null,
+     "permitted": true,
+     "aggregate": null,
+     "marker": null,
+     "setting": false
     }
    ],
    "xKinds": [
     "time"
    ],
    "panelKinds": [
+    {
+     "name": "stat_tiles",
+     "columns": [
+      "alarmsPerDay",
+      "warningsPerDay"
+     ],
+     "onRequest": []
+    },
     {
      "name": "table",
      "columns": [
@@ -9962,7 +10520,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -10110,7 +10669,8 @@
       "start",
       "end",
       "color"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -10324,7 +10884,8 @@
       "durationMinutes",
       "automatic",
       "detail"
-     ]
+     ],
+     "onRequest": []
     }
    ],
    "marks": [
@@ -17621,7 +18182,15 @@
    "figures": [
     "glucose_statistics",
     "glucose_distribution",
-    "device_status"
+    "device_status",
+    "aid_use",
+    "system_events",
+    "steps",
+    "sleep",
+    "meter_glucose",
+    "alert_instances",
+    "compression_lows",
+    "heart_rate"
    ],
    "tables": [
     "treatments",

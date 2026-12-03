@@ -525,6 +525,10 @@ public class StateSpanRepository : IStateSpanRepository
             .ToHashSet(StringComparer.Ordinal);
         var governingByOriginalId = await LoadGoverningSpansAsync(db, originalIds, cancellationToken);
         var hidden = await LoadHiddenGoverningSpansAsync(db, originalIds, governingByOriginalId, cancellationToken);
+        // An erased span leaves no row to govern its id, only a block, which forbids re-creating it as a
+        // user tombstone does (RecreationBlockStore).
+        var blocked = await db.HeldKeysAsync<StateSpanEntity>(
+            RecreationBlockKind.LegacyId, originalIds.Except(governingByOriginalId.Keys), cancellationToken);
         var live = governingByOriginalId.Values.Where(s => s.DeletedAt == null).ToList();
         var tracked = live.ToDictionary(s => s.Id);
         // A hidden row's superseder is hidden too, since it starts where the row ends.
@@ -572,6 +576,12 @@ public class StateSpanRepository : IStateSpanRepository
             }
 
             var entity = StateSpanMapper.ToEntity(stateSpan);
+            if (hasOriginalId && blocked.Contains(stateSpan.OriginalId!))
+            {
+                written.Add((entity, stateSpan, null));
+                continue;
+            }
+
             db.StateSpans.Add(entity);
             inserted.Add(entity);
             written.Add((entity, stateSpan, UpsertOutcome.Created));
@@ -829,9 +839,9 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default)
     {
         const string category = nameof(StateSpanCategory.PumpMode);
-        const string suspended = nameof(PumpModeState.Suspended);
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var spans = db.StateSpans.AsNoTracking().Where(s => s.Category == category && s.State == suspended);
+        var spans = db.StateSpans.AsNoTracking().Where(s => s.Category == category)
+            .Where(StateSpanSuccession.OnLine(PumpModeLine.Suspension));
         return await spans
             .Join(spans, s => s.SupersededById, by => (Guid?)by.Id, (s, by) => new { Span = s, By = by })
             .Where(p => (p.Span.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
@@ -988,11 +998,17 @@ public class StateSpanRepository : IStateSpanRepository
     private static IQueryable<StateSpanEntity> PumpSuspensions(IQueryable<StateSpanEntity> spans)
     {
         const string category = nameof(StateSpanCategory.PumpMode);
-        const string suspended = nameof(PumpModeState.Suspended);
-        return spans.Where(s => s.Category == category && s.State == suspended
-            && (s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
-                || s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix)));
+        return spans.Where(s => s.Category == category).Where(FoldedSuspension);
     }
+
+    private static readonly Expression<Func<StateSpanEntity, bool>> FoldedSuspension = ObservationWindow.Combine(
+        Expression.AndAlso,
+        StateSpanSuccession.OnLine(PumpModeLine.Suspension),
+        s => s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
+            || s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix))!;
+
+    private static readonly Expression<Func<StateSpanEntity, bool>> FoldedSuspensionOrMode = ObservationWindow.Combine(
+        Expression.OrElse, FoldedSuspension, s => s.LegacyId!.StartsWith(PumpModeSpanKeys.Prefix))!;
 
     /// <summary>
     /// The live <see cref="PumpSuspensions"/>, with the live spans the loop-mode fold opened
@@ -1004,12 +1020,7 @@ public class StateSpanRepository : IStateSpanRepository
             return PumpSuspensions(spans);
 
         const string category = nameof(StateSpanCategory.PumpMode);
-        const string suspended = nameof(PumpModeState.Suspended);
-        return spans.Where(s => s.Category == category
-            && ((s.State == suspended
-                    && (s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
-                        || s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix)))
-                || s.LegacyId!.StartsWith(PumpModeSpanKeys.Prefix)));
+        return spans.Where(s => s.Category == category).Where(FoldedSuspensionOrMode);
     }
 
     /// <summary>

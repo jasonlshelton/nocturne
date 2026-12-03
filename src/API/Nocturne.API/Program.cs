@@ -13,10 +13,12 @@ using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.BackgroundServices;
+using Nocturne.API.Services.Demo;
 using Nocturne.API.Services.DevOnly;
 using Nocturne.API.Services.Docs;
 using Nocturne.API.Services.Health.GoogleHealth;
 using Nocturne.API.Services.Health.Oura;
+using Nocturne.API.Services.Peers;
 using Nocturne.API.Services.Seeding;
 using Nocturne.Core.Contracts.Health;
 using Nocturne.Core.Models.Authorization;
@@ -175,9 +177,11 @@ builder.Services.AddScoped<IConnectorPurgeGuard, OuraImportPurgeGuard>();
 builder.Services.AddDevOnlyGoogleHealthMock(builder.Environment, builder.Configuration);
 builder.Services.AddDevOnlyEversenseMock(builder.Environment, builder.Configuration);
 
-// Consumed by the dev-only admin controllers (Development) and the demo admin
-// controller's seed-extras endpoint (demo container, all environments).
+// Consumed by the dev-only admin controllers (Development) and the demo seed job the demo
+// admin controller requests (demo container, all environments).
 builder.Services.AddScoped<SampleDataSeeder>();
+builder.Services.AddScoped<ISampleDataHistoryWriter, SampleDataHistoryWriter>();
+builder.Services.AddScheduledJob<DemoSampleSeedJob>();
 builder.Services.AddScoped<SampleDataLiveFeed>();
 builder.Services.AddSingleton(SampleDataFeedScope.From(builder.Configuration));
 builder.Services.AddHostedService<SampleDataLiveFeedService>();
@@ -248,6 +252,7 @@ builder.Services.AddAlertingAndMonitoring(builder.Configuration);
 builder.Services.AddConnectorInfrastructure(builder.Configuration);
 builder.Services.AddMigrationServices();
 builder.Services.AddCustomReports();
+builder.Services.AddPeers(builder.Configuration);
 
 
 // Configure JWT authentication - derive signing key from instance key
