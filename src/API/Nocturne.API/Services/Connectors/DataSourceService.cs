@@ -760,6 +760,19 @@ public class DataSourceService : IDataSourceService
     internal static bool IsAndroidAps(string? aidAlgorithm) =>
         aidAlgorithm == nameof(Core.Models.V4.AidAlgorithm.AndroidAps);
 
+    /// <summary>
+    /// What a stream of records sharing <paramref name="dataSource"/> and <paramref name="device"/> is, as the
+    /// connections list names it: AndroidAPS when <paramref name="androidApsDevices"/> holds the device
+    /// (<see cref="IsAndroidAps"/>).
+    /// </summary>
+    internal static DataSourceInfo DescribeStream(string? dataSource, string? device, IReadOnlySet<string> androidApsDevices)
+    {
+        var described = CreateDataSourceInfo(device ?? dataSource ?? string.Empty, dataSource, SourceHandle.Unknown);
+        if (device is not null && androidApsDevices.Contains(device))
+            DescribeAsAndroidAps(described);
+        return described;
+    }
+
     internal static void DescribeAsAndroidAps(DataSourceInfo info)
     {
         info.Name = "AndroidAPS";
@@ -1207,9 +1220,10 @@ public class DataSourceService : IDataSourceService
         CancellationToken cancellationToken = default
     )
     {
-        var sgTimestamp = await _sensorGlucose.GetLatestTimestampAsync(dataSource, cancellationToken);
-        var mgTimestamp = await _meterGlucose.GetLatestTimestampAsync(dataSource, cancellationToken);
-        var calTimestamp = await _calibrations.GetLatestTimestampAsync(dataSource, cancellationToken);
+        var notAfter = DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime);
+        var sgTimestamp = await _sensorGlucose.GetLatestTimestampAsync(dataSource, notAfter, cancellationToken);
+        var mgTimestamp = await _meterGlucose.GetLatestTimestampAsync(dataSource, notAfter, cancellationToken);
+        var calTimestamp = await _calibrations.GetLatestTimestampAsync(dataSource, notAfter, cancellationToken);
 
         return new[] { sgTimestamp, mgTimestamp, calTimestamp }
             .Where(t => t.HasValue)

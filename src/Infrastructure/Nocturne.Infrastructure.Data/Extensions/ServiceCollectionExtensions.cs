@@ -199,6 +199,7 @@ public static class ServiceCollectionExtensions
 
         services.AddScoped<ISettingsRepository, SettingsRepository>();
         services.AddScoped<IMyFitnessPalMatchingSettingsRepository, MyFitnessPalMatchingSettingsRepository>();
+        services.AddScoped<IExerciseAdjustmentRepository, ExerciseAdjustmentRepository>();
         services.AddTransient<IOAuthTokenRepository, OAuthTokenRepository>();
         services.AddTransient<IOAuthGrantRepository, OAuthGrantRepository>();
         services.AddTransient<IOAuthClientRepository, OAuthClientRepository>();
@@ -209,6 +210,7 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IFlagRuleRepository, FlagRuleRepository>();
         services.AddTransient<IPeopleViewRepository, PeopleViewRepository>();
         services.AddTransient<ISubjectRepository, SubjectRepository>();
+        services.AddTransient<IRemoteAccountRepository, RemoteAccountRepository>();
         services.AddTransient<ITenantRepository, TenantRepository>();
         services.AddTransient<ITenantMembershipRepository, TenantMembershipRepository>();
         services.AddTransient<IMembershipReasonLapses, MembershipReasonLapses>();
@@ -225,6 +227,7 @@ public static class ServiceCollectionExtensions
         services.AddTransient<IConnectorResetJobRepository, ConnectorResetJobRepository>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddTransient<IJobLedger, JobLedgerRepository>();
+        services.AddTransient<IDeletionAttribution, DeletionAttributionRepository>();
         services.AddTransient<ITenantUsageReader, TenantUsageReader>();
         services.AddTransient<IPageViewCountStore, PageViewCountRepository>();
         services.AddScoped<SourceOwnedDataRepository>();

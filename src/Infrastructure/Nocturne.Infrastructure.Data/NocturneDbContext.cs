@@ -168,6 +168,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<MyFitnessPalMatchingSettingsEntity> MyFitnessPalMatchingSettings { get; set; }
 
+    public DbSet<ExerciseAdjustmentSettingsEntity> ExerciseAdjustmentSettings { get; set; }
+
     public DbSet<SampleDataTimelineEntity> SampleDataTimelines { get; set; }
 
     public DbSet<StepCountEntity> StepCounts { get; set; }
@@ -328,6 +330,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<PeerRequestNonceEntity> PeerRequestNonces { get; set; } = null!;
 
+    /// <summary>The home server and id there of each remote account (not tenant-scoped).</summary>
+    public DbSet<RemoteAccountEntity> RemoteAccounts { get; set; } = null!;
+
     public DbSet<TeamEntity> Teams { get; set; } = null!;
 
     public DbSet<TeamMemberEntity> TeamMembers { get; set; } = null!;
@@ -409,6 +414,14 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     /// <summary>The record of each goal: who set, proposed, agreed to, declined or retired it, and when it was reached.</summary>
     public DbSet<GoalEventEntity> GoalEvents { get; set; }
+
+    /// <summary>Public year-in-review links: frozen, stripped snapshots served by token.</summary>
+    public DbSet<WrappedLinkEntity> WrappedLinks { get; set; }
+
+    public DbSet<WrappedLinkImageEntity> WrappedLinkImages { get; set; }
+
+    /// <summary>The platform table a public year-in-review token resolves through, before any tenant is known.</summary>
+    public DbSet<WrappedLinkRouteEntity> WrappedLinkRoutes { get; set; }
 
     public DbSet<DeviceEventEntity> DeviceEvents { get; set; }
 
@@ -570,6 +583,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
         ModelConventions.ConfigureTenantCascadeDeletes(modelBuilder);
 
         Jsonb.Register(modelBuilder);
+        LocalAccountFilter.Register(modelBuilder);
 
         // EF Core's default convention emits the C# property name verbatim for the column, which
         // would leave case-sensitive quoted "Id" columns in an otherwise snake_case schema. The

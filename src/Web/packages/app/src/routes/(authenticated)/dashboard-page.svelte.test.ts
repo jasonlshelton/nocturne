@@ -69,6 +69,7 @@ const pageData: HarnessProps["data"] = {
   isAuthenticated: true,
   hasAccount: true,
   isShareHost: false,
+  isWrappedHost: false,
   canViewRealtimeData: false,
   showBackupSignInPrompt: false,
     showRecoveryEmailPrompt: false,
@@ -107,6 +108,9 @@ const pageData: HarnessProps["data"] = {
   },
   initialChartData: transformChartData({
     maxBasalRate: 0,
+    maxIob: 0,
+    minIob: 0,
+    maxCob: 0,
     glucoseData: [{ time: Date.now(), sgv: 120 }],
   }),
   plotSnapshot: null,

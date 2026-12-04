@@ -56,6 +56,7 @@ public partial class AnalyticsReadScopeGuardTests
         Thresholds = new ChartThresholdsDto { Low = 70, High = 180, TargetLow = 100, TargetHigh = 120 },
         BgCheckMarkers = [new BgCheckMarkerDto { Time = 1, Glucose = 110 }],
         IobSeries = [new TimeSeriesPoint { Timestamp = 1, Value = 2 }],
+        NoInsulinActionTime = true,
         CobSeries = [new TimeSeriesPoint { Timestamp = 1, Value = 3 }],
         BasalSeries = [new BasalPoint { Timestamp = 1, Rate = 0.5 }],
         BolusMarkers = [new BolusMarkerDto { Time = 1, Insulin = 1 }],
@@ -129,6 +130,7 @@ public partial class AnalyticsReadScopeGuardTests
         // publish the peak IOB, COB and basal rate of a window the caller may not read.
         var data = ChartDataReadScopeGuard.Redact(OneRecordPerCategory(), Granted(Scope.GlucoseRead));
 
+        data.NoInsulinActionTime.Should().BeFalse();
         data.DefaultBasalRate.Should().BeNull();
         data.MaxBasalRate.Should().Be(0);
         data.MinIob.Should().Be(0);
@@ -201,6 +203,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.ActivitySpans.Should().HaveCount(2);
         data.MinIob.Should().Be(-0.5);
         data.MaxIob.Should().Be(4);
+        data.NoInsulinActionTime.Should().BeTrue();
     }
 
     [Fact]
@@ -283,6 +286,7 @@ public partial class AnalyticsReadScopeGuardTests
     {
         Time = 1,
         Glucose = new GlucoseData { Value = 120 },
+        NoInsulinActionTime = true,
         Iob = new IobData { Total = 2 },
         Cob = new CobData { Total = 20 },
         Basal = new BasalData { Rate = 0.8 },
@@ -295,6 +299,7 @@ public partial class AnalyticsReadScopeGuardTests
         var data = RetrospectiveReadScopeGuard.Redact(BothCategories(), Granted(Scope.GlucoseRead));
 
         data.Glucose.Should().NotBeNull();
+        data.NoInsulinActionTime.Should().BeFalse();
         data.Iob.Should().BeNull();
         data.Cob.Should().BeNull();
         data.Basal.Should().BeNull();
@@ -308,6 +313,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         data.Glucose.Should().BeNull();
         data.Iob.Should().NotBeNull();
+        data.NoInsulinActionTime.Should().BeTrue();
         data.RecentTreatments.Should().HaveCount(1);
     }
 
@@ -332,11 +338,11 @@ public partial class AnalyticsReadScopeGuardTests
 
         point.Glucose.Should().Be(120);
         point.GlucoseDirection.Should().Be("Flat");
-        point.Iob.Should().Be(0);
-        point.BolusIob.Should().Be(0);
-        point.BasalIob.Should().Be(0);
-        point.Cob.Should().Be(0);
-        point.BasalRate.Should().Be(0);
+        point.Iob.Should().BeNull();
+        point.BolusIob.Should().BeNull();
+        point.BasalIob.Should().BeNull();
+        point.Cob.Should().BeNull();
+        point.BasalRate.Should().BeNull();
         point.IsTemp.Should().BeFalse();
     }
 
@@ -1424,8 +1430,9 @@ public partial class AnalyticsReadScopeGuardTests
                 .. new[]
                 {
                     "Primary", "Comparison", "HistoryClamped", "RangeOutsideHistory", "NarrowerThanHistoryWindow", "TimeZoneUnavailableReason", "PrimaryRange",
-                    "ComparisonRange", "AppliedFilters", "IgnoredFilters", "WithheldSeries", "UnavailableFilters",
+                    "ComparisonRange", "AppliedFilters", "AppliedExercise", "IgnoredFilters", "WithheldSeries", "UnavailableFilters",
                     "Definition", "SlotMinutes", "BackToStartMgdl", "UnavailableAnchors", "WithheldReason", "Rules",
+                    "MealAnnouncementRules",
                     "HistoryWindowHours", "Limits", "LoopGapMinutes", "ContextLookbackMs",
                 }.Select(p => $"{response.Name}.{p}"),
             ]);
@@ -1611,6 +1618,7 @@ public partial class AnalyticsReadScopeGuardTests
         service
             .Setup(s => s.GetLoopHealthAsync(It.IsAny<LoopAnalysisFilter>(), It.IsAny<TimeZoneInfo>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(LoopHealth);
+        service.Setup(s => s.GetAppliedExerciseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new AppliedExerciseAdjustments());
 
         var context = ContextWith(scopes);
         context.HttpContext.Request.QueryString = new QueryString(query);
@@ -1702,7 +1710,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         data.ProfileNames.Should().Equal(therapy ? ["Default"] : []);
         data.WithheldSeries.Contains(LoopAnalysisSeries.ProfileNames).Should().Be(!therapy);
-        var asked = service.Invocations.Single().Arguments.OfType<LoopAnalysisFilter>().Single();
+        var asked = service.Invocations.SelectMany(i => i.Arguments.OfType<LoopAnalysisFilter>()).Single();
         asked.ReadProfileNames.Should().Be(therapy, "a page that does not load the profiles reads them only for a caller who may see them");
     }
 
@@ -1774,6 +1782,7 @@ public partial class AnalyticsReadScopeGuardTests
         data.TimeZoneUnavailableReason.Should().Be(TimeZoneUnavailableReason.NotConfigured);
         data.PrimaryRange.Should().BeNull();
         data.Primary.Slots.Should().BeEmpty();
+        service.Verify(s => s.GetAppliedExerciseAsync(It.IsAny<CancellationToken>()));
         service.VerifyNoOtherCalls();
     }
 
@@ -2071,6 +2080,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         data.TimeZoneUnavailableReason.Should().Be(TimeZoneUnavailableReason.NotConfigured);
         data.Primary.Curves.Should().BeEmpty();
+        service.Verify(s => s.GetAppliedExerciseAsync(It.IsAny<CancellationToken>()));
         service.VerifyNoOtherCalls();
     }
 
