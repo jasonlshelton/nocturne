@@ -92,7 +92,7 @@ public class LoopAnalysisServiceReadTests
             .Callback((long from, long _, string? _, CancellationToken _) => _timelineStarts.Add(from))
             .ReturnsAsync(new TherapyTimeline([
                 new TherapySegment(0, long.MaxValue,
-                    new TherapySnapshot(5.0, TherapySnapshot.DefaultCarbsPerHour,
+                    new TherapySnapshot(5.0, 30.0,
                         null, null, 0, null, null)),
             ]));
 
@@ -121,7 +121,7 @@ public class LoopAnalysisServiceReadTests
             deviceEventRepository: Mock.Of<IDeviceEventRepository>(),
             treatmentFoodRepository: Mock.Of<ITreatmentFoodRepository>(),
             sleepSessionRepository: _sleep.Object,
-            exerciseAdjustmentRepository: Mock.Of<IExerciseAdjustmentRepository>());
+            exerciseTime: new ExerciseTimeReader(_spans.Object, Mock.Of<IExerciseAdjustmentRepository>()));
     }
 
     /// <summary>The reader the CGM coverage is read through, over <see cref="_statistics"/>.</summary>
@@ -416,7 +416,7 @@ public class LoopAnalysisServiceReadTests
         var schedule = new TargetRangeSchedule();
         schedules.Setup(r => r.GetActiveAtAsync("Default", now.UtcDateTime, It.IsAny<CancellationToken>())).ReturnsAsync(schedule);
 
-        var active = await ActiveTargetRange.ScheduleAsync(profiles.Object, schedules.Object, new FakeTimeProvider(now), CancellationToken.None);
+        var active = await ActiveTargetRange.ScheduleAsync(profiles.Object, schedules.Object, new FakeTimeProvider(now), null, CancellationToken.None);
 
         active.Should().BeSameAs(schedule);
         profiles.Verify(r => r.GetProfileNameAsync(now.ToUnixTimeMilliseconds(), It.IsAny<CancellationToken>()), Times.Once);

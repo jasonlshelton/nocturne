@@ -53,9 +53,12 @@ public class PebbleControllerTests
         var tenantAccessor = SettableTenantAccessor.Resolved(TenantId);
 
         _uploaders
-            .Setup(u => u.GetAsync(It.IsAny<DateTime?>(), null, null, null, It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DateTime? from, DateTime? _, string? _, string? _, int _, int _, bool _, CancellationToken _) =>
-                _uploaderSnapshotsNewestFirst.Where(u => from is null || u.Timestamp >= from).AsEnumerable());
+            .Setup(u => u.GetLatestWithUploaderBlockAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime from, CancellationToken _) =>
+                _uploaderSnapshotsNewestFirst
+                    .Where(u => u.HasUploaderBlock && u.Timestamp >= from)
+                    .OrderByDescending(u => u.Timestamp)
+                    .FirstOrDefault());
 
         return new PebbleController(
             _entryService.Object,
@@ -157,6 +160,34 @@ public class PebbleControllerTests
     }
 
     [Fact]
+    public async Task CarbsOnBoardWithNoCarbSettings_LeaveCobOffWhereNightscoutSendsZero()
+    {
+        _iobCob
+            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobCobReading(
+                new IobResult { Iob = 1.5 }, null, new IobCobInputs([], [], [], PumpSuspensions.None)));
+        var controller = NewController("mg/dl", Sgv(113, 0));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.TryGetProperty("cob", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task NoCarbsOnBoardWithNoCarbSettings_SendsAKnownZeroCob()
+    {
+        _iobCob
+            .Setup(r => r.ReadTotalAsync(It.IsAny<long>(), true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new IobCobReading(
+                new IobResult { Iob = 1.5 }, new CobResult { Cob = 0 }, new IobCobInputs([], [], [], PumpSuspensions.None)));
+        var controller = NewController("mg/dl", Sgv(113, 0));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.GetProperty("cob").GetDouble().Should().Be(0);
+    }
+
+    [Fact]
     public async Task Battery_IsTheNewestUploaderSnapshots()
     {
         _uploaderSnapshotsNewestFirst =
@@ -219,6 +250,33 @@ public class PebbleControllerTests
         var bg = FirstBg(await Get(controller));
 
         bg.TryGetProperty("battery", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ABatteryFromAStatusWithoutAnUploaderKey_IsLeftOff()
+    {
+        _uploaderSnapshotsNewestFirst =
+            [new UploaderSnapshot { Timestamp = DateTime.UtcNow, Battery = 64, HasUploaderBlock = false }];
+        var controller = NewController("mg/dl", Sgv(113, 0));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.TryGetProperty("battery", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AStatusWithoutAnUploaderKey_IsSkippedForTheNewestOneWithIt()
+    {
+        _uploaderSnapshotsNewestFirst =
+        [
+            new UploaderSnapshot { Timestamp = DateTime.UtcNow, Battery = 20, HasUploaderBlock = false },
+            new UploaderSnapshot { Timestamp = DateTime.UtcNow.AddMinutes(-5), Battery = 64 },
+        ];
+        var controller = NewController("mg/dl", Sgv(113, 0));
+
+        var bg = FirstBg(await Get(controller));
+
+        bg.GetProperty("battery").GetString().Should().Be("64");
     }
 
     [Fact]
@@ -312,7 +370,7 @@ public class PebbleControllerTests
     {
         var controller = NewController("mg/dl", Sgv(200, 0));
         _uploaders
-            .Setup(u => u.GetAsync(It.IsAny<DateTime?>(), null, null, null, It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()))
+            .Setup(u => u.GetLatestWithUploaderBlockAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException());
 
         var result = await controller.GetPebbleData("mg/dl");
@@ -415,6 +473,18 @@ public class PebbleControllerTests
 
         bg.GetProperty("bwp").GetString().Should().Be("-1.60");
         bg.GetProperty("bwpo").GetDouble().Should().Be(1.1);
+    }
+
+    [Fact]
+    public async Task BwpoInMmol_UsesNightscoutsFactor()
+    {
+        GivenATherapyProfile(50, 100, 120);
+        GivenIob(0.4);
+        var controller = NewController("mg/dl", Sgv(120, 0));
+
+        var bg = FirstBg(await Get(controller, units: "mmol"));
+
+        bg.GetProperty("bwpo").GetDouble().Should().Be(5.6);
     }
 
     [Fact]
@@ -558,7 +628,7 @@ public class PebbleControllerTests
     }
 
     [Theory]
-    [InlineData("mmol", "5.5")]
+    [InlineData("mmol", "5.6")]
     [InlineData("mg/dl", "100")]
     public async Task Sgv_IsFormattedWithTheInvariantCulture(string units, string expected)
     {
@@ -579,22 +649,22 @@ public class PebbleControllerTests
     }
 
     [Fact]
-    public async Task SgvInMmol_RoundsAtTheBoundaryWithTheCoreFactor()
+    public async Task SgvInMmol_UsesNightscoutsFactor()
     {
         var controller = NewController("mmol", Sgv(100, 0));
 
         var bg = FirstBg(await Get(controller));
 
-        bg.GetProperty("sgv").GetString().Should().Be("5.5");
+        bg.GetProperty("sgv").GetString().Should().Be("5.6");
     }
 
     [Fact]
-    public async Task BgdeltaInMmol_RoundsAtTheBoundaryWithTheCoreFactor()
+    public async Task BgdeltaInMmol_ScalesEachReadingBeforeTakingTheDifference()
     {
-        var controller = NewController("mmol", Sgv(209, 0), Sgv(100, 5));
+        var controller = NewController("mmol", Sgv(60, 0), Sgv(64, 5));
 
         var bg = FirstBg(await Get(controller));
 
-        bg.GetProperty("bgdelta").GetString().Should().Be("6.0");
+        bg.GetProperty("bgdelta").GetString().Should().Be("-0.3");
     }
 }

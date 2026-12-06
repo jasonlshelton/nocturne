@@ -1,10 +1,8 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
-using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Legacy;
@@ -18,6 +16,7 @@ using Nocturne.Core.Models.Battery;
 using Nocturne.Core.Models.V4;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.BolusWizard;
+using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Profiles;
 
@@ -35,6 +34,8 @@ public class PropertiesService : IPropertiesService
     private readonly IAr2Service _ar2Service;
     private readonly IDeviceAgeService _deviceAgeService;
     private readonly ITherapySettingsResolver _therapySettings;
+    private readonly ICarbRatioResolver _carbRatio;
+    private readonly IBasalRateResolver _basalRates;
     private readonly IBolusWizardPreviewReader _bolusWizardPreview;
     private readonly IOpenApsService _openAps;
     private readonly TimeProvider _time;
@@ -63,6 +64,8 @@ public class PropertiesService : IPropertiesService
         IAr2Service ar2Service,
         IDeviceAgeService deviceAgeService,
         ITherapySettingsResolver therapySettings,
+        ICarbRatioResolver carbRatio,
+        IBasalRateResolver basalRates,
         IBolusWizardPreviewReader bolusWizardPreview,
         IOpenApsService openAps,
         TimeProvider time,
@@ -75,6 +78,8 @@ public class PropertiesService : IPropertiesService
         _ar2Service = ar2Service;
         _deviceAgeService = deviceAgeService;
         _therapySettings = therapySettings;
+        _carbRatio = carbRatio;
+        _basalRates = basalRates;
         _bolusWizardPreview = bolusWizardPreview;
         _openAps = openAps;
         _time = time;
@@ -228,7 +233,14 @@ public class PropertiesService : IPropertiesService
                 // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>.
                 if (iobCob.Iob.Iob is not null)
                     SetIobProperties(properties, iobCob.Iob, ddata, now);
-                if (iobCob.Cob is not null)
+                if (iobCob.Cob is { ReportedByDevice: true } deviceCob)
+                    SetCobProperties(properties, deviceCob, null, ddata, now);
+                // Nightscout's cobTotal answers {} when no carb ratio is set at the time and no device COB is current.
+                else if (await _carbRatio.GetCarbRatioAsync(now, null, cancellationToken) is null)
+                    properties["cob"] = new Dictionary<string, object?>();
+                // NIGHTSCOUT-COMPAT: an unknown COB is left out. With carbs on board and no carbs_hr,
+                // Nightscout's decay arithmetic runs on NaN and reports a COB of 0; see ICobCalculator.
+                else if (iobCob.Cob is not null)
                     SetCobProperties(properties, iobCob.Cob, await CarbsPerHourAsync(iobCob.Cob, now, cancellationToken), ddata, now);
             }
 
@@ -498,11 +510,13 @@ public class PropertiesService : IPropertiesService
 
         var decayedBy = cobResult.DecayedBy ?? 0;
         detail["decayedBy"] = decayedBy > 0
-            ? DateTimeOffset.FromUnixTimeMilliseconds(decayedBy).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)
+            ? IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(decayedBy))
             : 0;
         detail["isDecaying"] = isDecaying;
-        detail["carbs_hr"] = cobResult.CarbsHr ?? carbsHr;
-        detail["rawCarbImpact"] = cobResult.RawCarbImpact ?? 0;
+        // With no carbs_hr Nightscout's carbs_hr is undefined, which JSON leaves out, and its carb impact is NaN, sent as null.
+        if (carbsHr is not null)
+            detail["carbs_hr"] = carbsHr;
+        detail["rawCarbImpact"] = carbsHr is null ? null : cobResult.RawCarbImpact ?? 0;
         var lastCarbs = cobResult.LastCarbs;
         detail["lastCarbs"] = lastCarbs is null
             ? null
@@ -898,25 +912,20 @@ public class PropertiesService : IPropertiesService
     }
 
     /// <summary>
-    /// Nightscout's <c>profile.getTempBasal</c> now, from the newest profile's default store; null
-    /// when it has no basal schedule.
+    /// Nightscout's <c>profile.getTempBasal</c> now, from the schedule the active profile reads (see
+    /// <see cref="IBasalRateResolver"/>); null when none is in force or it is 0, as <c>basalprofile.js</c> offers no
+    /// <c>basal</c> then.
     /// </summary>
     private async Task<TempBasalResult?> CurrentTempBasalAsync(
         DData ddata, long now, CancellationToken cancellationToken)
     {
         try
         {
-            var profile = ddata.Profiles?.OrderByDescending(p => p.Mills).FirstOrDefault();
-            if (profile?.Store == null
-                || !profile.Store.TryGetValue(profile.DefaultProfile ?? "Default", out var profileData)
-                || profileData?.Basal == null)
-                return null;
-
-            var zone = TimeZoneHelper.GetTimeZoneInfoFromId(
-                await _therapySettings.GetTimezoneAsync(ct: cancellationToken));
-            return CalculateTempBasal(now, profileData, ddata.Treatments ?? new List<Treatment>(), zone);
+            return await _basalRates.GetBasalRateAsync(now, ct: cancellationToken) is { } basal and not 0
+                ? CalculateTempBasal(now, basal, ddata.Treatments ?? new List<Treatment>())
+                : null;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogError(ex, "Error calculating the current temp basal");
             return null;
@@ -1026,17 +1035,11 @@ public class PropertiesService : IPropertiesService
     /// <summary>
     /// Calculate temp basal result - matches legacy profile.getTempBasal() logic exactly
     /// </summary>
-    private TempBasalResult CalculateTempBasal(
-        long time,
-        ProfileData profileData,
-        List<Treatment> treatments,
-        TimeZoneInfo zone
-    )
+    private TempBasalResult CalculateTempBasal(long time, double basal, List<Treatment> treatments)
     {
         var result = new TempBasalResult();
 
-        // Get base basal rate from profile for the current time
-        result.Basal = GetBasalRateAtTime(time, profileData.Basal, zone);
+        result.Basal = basal;
         result.TempBasal = result.Basal;
         result.TotalBasal = result.Basal;
 
@@ -1087,15 +1090,6 @@ public class PropertiesService : IPropertiesService
         }
 
         return result;
-    }
-
-    private static double GetBasalRateAtTime(long time, List<TimeValue> basalSchedule, TimeZoneInfo zone)
-    {
-        var entries = basalSchedule
-            .Select(b => new ScheduleEntry { Time = b.Time, Value = b.Value, TimeAsSeconds = b.TimeAsSeconds })
-            .ToList();
-        return ScheduleResolution.FindValueAtTime(entries, ScheduleEntryTime.SecondsOfDay(time, zone))
-            ?? 0.0;
     }
 
     /// <summary>

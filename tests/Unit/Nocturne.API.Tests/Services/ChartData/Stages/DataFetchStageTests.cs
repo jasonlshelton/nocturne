@@ -534,7 +534,7 @@ public class DataFetchStageTests
                 (from, _, _, _, _, _, _, _) => starts.Add(from))
             .ReturnsAsync([]);
         var service = new Nocturne.API.Services.Analytics.ChartDataService(
-            [], Mock.Of<IChartDataAssembler>(), Mock.Of<IBasalSeriesBuilder>(), Mock.Of<Nocturne.Core.Contracts.Profiles.Resolvers.IBasalRateResolver>(),
+            [], Mock.Of<IChartDataAssembler>(), Mock.Of<IBasalSeriesBuilder>(),
             _mockTempBasalRepo.Object, _mockBolusRepo.Object,
             _mockStateSpanRepo.Object,
             new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(EndTime)),
@@ -589,7 +589,7 @@ public class DataFetchStageTests
     private static IobCobComputeStage IobStage()
     {
         var therapy = new TherapySnapshot(
-            3.0, TherapySnapshot.DefaultCarbsPerHour, null, null, 0, null, null);
+            3.0, 30.0, null, null, 0, null, null);
         var timelines = new Mock<ITherapyTimelineResolver>();
         timelines
             .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))

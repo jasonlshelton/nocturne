@@ -52,7 +52,7 @@ public class IobCobComputeStageTests
 
         var defaultSnapshot = new TherapySnapshot(
             dia: 3.0,
-            carbsPerHour: TherapySnapshot.DefaultCarbsPerHour,
+            carbsPerHour: 30.0,
             timezone: null,
             ccpPercentage: null,
             ccpTimeshiftMs: 0,
@@ -167,8 +167,10 @@ public class IobCobComputeStageTests
         result.IobSeries.Should().NotBeEmpty();
         result.CobSeries.Should().NotBeEmpty();
         result.BasalSeries.Should().NotBeEmpty();
-        result.MaxIob.Should().BeGreaterThanOrEqualTo(3); // floored at 3
-        result.MaxCob.Should().BeGreaterThanOrEqualTo(30); // floored at 30
+        result.MaxIob.Should().Be(result.IobSeries.Max(p => p.Value!.Value));
+        result.MaxIob.Should().BeLessThan(3);
+        result.MaxCob.Should().Be(result.CobSeries.Max(p => p.Value!.Value));
+        result.MaxCob.Should().BeLessThan(30);
         result.MaxBasalRate.Should().BeGreaterThan(0);
 
         // Verify series timestamps are within expected range
@@ -209,9 +211,8 @@ public class IobCobComputeStageTests
             Times.Never
         );
 
-        // Floors still apply even with empty data
-        result.MaxIob.Should().Be(3);
-        result.MaxCob.Should().Be(30);
+        result.MaxIob.Should().Be(0);
+        result.MaxCob.Should().Be(0);
 
         // Basal series falls back to profile-based (produces at least one point)
         result.BasalSeries.Should().NotBeEmpty();
@@ -503,7 +504,7 @@ public class IobCobComputeStageTests
         const long minute = 60 * 1000;
         var start = TestMills;
         var timeline = new TherapyTimeline([new TherapySegment(start - 600 * minute, start + 600 * minute,
-            new TherapySnapshot(3.0, TherapySnapshot.DefaultCarbsPerHour,
+            new TherapySnapshot(3.0, 30.0,
                 null, null, 0, null, null))]);
         List<Bolus> boluses = [new Bolus
         {
@@ -538,7 +539,7 @@ public class IobCobComputeStageTests
         const long minute = 60 * 1000;
         var start = TestMills;
         var timeline = new TherapyTimeline([new TherapySegment(start - 600 * minute, start + 600 * minute,
-            new TherapySnapshot(null, TherapySnapshot.DefaultCarbsPerHour, null, null, 0, null, null))]);
+            new TherapySnapshot(null, 30.0, null, null, 0, null, null))]);
         List<Bolus> boluses = [new Bolus
         {
             Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(start + 2 * minute).UtcDateTime,
@@ -561,7 +562,7 @@ public class IobCobComputeStageTests
         // Two windows whose starts share an epoch five-minute slot tick at different instants.
         const long minute = 60 * 1000;
         var timeline = new TherapyTimeline([new TherapySegment(TestMills - 600 * minute, TestMills + 600 * minute,
-            new TherapySnapshot(3.0, TherapySnapshot.DefaultCarbsPerHour,
+            new TherapySnapshot(3.0, 30.0,
                 null, null, 0, null, null))]);
         List<Bolus> boluses = [new Bolus
         {
@@ -661,7 +662,7 @@ public class IobCobComputeStageTests
             .Setup(r => r.BuildAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long from, long to, string? _, CancellationToken _) =>
                 new TherapyTimeline([new TherapySegment(from, to, new TherapySnapshot(
-                    dia, TherapySnapshot.DefaultCarbsPerHour,
+                    dia, 30.0,
                     null, null, 0, null, null))]));
         _mockIobCalculator
             .Setup(s => s.FromBoluses(It.IsAny<List<Bolus>>(), It.IsAny<TherapySnapshot>(), It.IsAny<long>()))
@@ -801,7 +802,7 @@ public class IobCobComputeStageTests
     private const long Minute = 60 * 1000;
 
     private static TherapySnapshot Therapy() => new(
-        3.0, TherapySnapshot.DefaultCarbsPerHour, null, null, 0,
+        3.0, 30.0, null, null, 0,
         [new ScheduleEntry { TimeAsSeconds = 0, Value = 95.0 }], null);
 
     private void GivenFlatSchedule(double basalRate)
@@ -898,7 +899,7 @@ public class IobCobComputeStageTests
 
         result.IobSeries.Select(p => Math.Round(p.Value!.Value, 9)).Should().Equal(0.066, -0.022);
         result.MinIob.Should().Be(result.IobSeries[1].Value);
-        result.MaxIob.Should().Be(3);
+        result.MaxIob.Should().BeApproximately(0.066, 1e-9);
     }
 
     [Fact]
@@ -923,12 +924,12 @@ public class IobCobComputeStageTests
     }
 
     [Theory]
-    [InlineData(null, 1.0, 2.5)]
-    [InlineData(2.0, 1.0, 5.0)]
-    [InlineData(null, 4.0, 4.0)]
+    [InlineData(null, 1.0, 1.0)]
+    [InlineData(0.8, 1.0, 1.0)]
+    [InlineData(2.4, 1.0, 2.4)]
     [InlineData(2.0, 6.0, 6.0)]
-    public async Task ExecuteAsync_BasalAxis_IsTwoAndAHalfTimesTheScheduledRate_OrAFloorWithNone_OrTheHighestDrawnRate(
-        double? scheduledRate, double highestDrawnRate, double expected)
+    public async Task ExecuteAsync_BasalAxis_IsTheHighestOfTheDeliveredAndTheScheduledRateDrawn(
+        double? highestScheduledRate, double highestDrawnRate, double expected)
     {
         _mockBasalSeriesBuilder
             .Setup(b => b.BuildAsync(
@@ -936,8 +937,8 @@ public class IobCobComputeStageTests
                 It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(
             [
-                new BasalPoint { Timestamp = TestMills, Rate = 0.5, Origin = BasalDeliveryOrigin.Algorithm },
-                new BasalPoint { Timestamp = TestMills, Rate = highestDrawnRate, Origin = BasalDeliveryOrigin.Algorithm },
+                new BasalPoint { Timestamp = TestMills, Rate = 0.5, ScheduledRate = 0.5, Origin = BasalDeliveryOrigin.Algorithm },
+                new BasalPoint { Timestamp = TestMills, Rate = highestDrawnRate, ScheduledRate = highestScheduledRate, Origin = BasalDeliveryOrigin.Algorithm },
             ]);
 
         var result = await _stage.ExecuteAsync(new ChartDataContext
@@ -945,7 +946,6 @@ public class IobCobComputeStageTests
             StartTime = TestMills,
             EndTime = TestMills,
             IntervalMinutes = 5,
-            DefaultBasalRate = scheduledRate,
         }, CancellationToken.None);
 
         result.MaxBasalRate.Should().Be(expected);
