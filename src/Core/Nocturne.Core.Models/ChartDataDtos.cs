@@ -53,10 +53,22 @@ public class DashboardChartData
     /// </summary>
     public bool NoInsulinActionTime { get; set; }
 
+    /// <summary>
+    /// Every setting whose absence made a <see cref="CobSeries"/> value null in the window, as
+    /// <see cref="Nocturne.Core.Models.Widget.V4SummaryResponse.CobMissingSettings"/>; null when none is.
+    /// </summary>
+    public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; set; }
+
     // === Glucose data ===
 
     /// <summary>Glucose readings from <see cref="Entry"/> records.</summary>
     public List<GlucosePointDto> GlucoseData { get; set; } = new();
+
+    /// <summary>
+    /// Readings the sensor marked invalid, drawn marked and left out of <see cref="GlucoseData"/> and
+    /// everything computed from it.
+    /// </summary>
+    public List<GlucosePointDto> InvalidGlucoseData { get; set; } = new();
 
     /// <summary>Glucose threshold configuration derived from the active <see cref="Profile"/>.</summary>
     public ChartThresholdsDto Thresholds { get; set; } = new();

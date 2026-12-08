@@ -2932,6 +2932,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("type");
 
+                    b.Property<string>("UpstreamFingerprint")
+                        .HasColumnType("text")
+                        .HasColumnName("upstream_fingerprint");
+
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
                         .HasColumnName("utc_offset");
@@ -6184,6 +6188,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<string>("Type")
                         .HasColumnType("text")
                         .HasColumnName("type");
+
+                    b.Property<string>("UpstreamFingerprint")
+                        .HasColumnType("text")
+                        .HasColumnName("upstream_fingerprint");
 
                     b.Property<int?>("UtcOffset")
                         .HasColumnType("integer")
@@ -10915,6 +10923,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)")
                         .HasColumnName("avatar_url");
+
+                    b.Property<int?>("CarbAbsorptionRate")
+                        .HasColumnType("integer")
+                        .HasColumnName("carb_absorption_rate");
 
                     b.Property<DateOnly?>("DateOfBirth")
                         .HasColumnType("date")
