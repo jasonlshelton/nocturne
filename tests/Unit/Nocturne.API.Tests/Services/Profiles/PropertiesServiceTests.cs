@@ -614,6 +614,25 @@ public class PropertiesServiceTests
     }
 
     [Fact]
+    public async Task GetAllPropertiesAsync_IobActivity_IsNullWhenUnknownAndTheValueOtherwise()
+    {
+        var unknown = await PropertyReadingAsync("iob", new IobResult { Iob = 1, Activity = null }, new CobResult(), new DData());
+        var known = await PropertyReadingAsync("iob", new IobResult { Iob = 1, Activity = 0.25 }, new CobResult(), new DData());
+
+        unknown.GetProperty("activity").ValueKind.Should().Be(JsonValueKind.Null);
+        known.GetProperty("activity").GetDouble().Should().Be(0.25);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_CobActivity_IsNull()
+    {
+        var cob = await PropertyReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, DecayedBy = 0, IsDecaying = 0 }, new DData());
+
+        cob.GetProperty("activity").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
     public async Task GetAllPropertiesAsync_CobWithNoCarbs_ShowsTheProfileAbsorptionRate()
     {
         _therapySettings
@@ -930,9 +949,29 @@ public class PropertiesServiceTests
     }
 
     [Fact]
+    public async Task Bwp_WithSensitivityAndTargetSchedulesButNoTherapySettings_EstimatesFromThem()
+    {
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 0, hasProfile: false, sensitivity: 100, hasTargets: true);
+
+        bwp.TryGetProperty("errors", out _).Should().BeFalse();
+        bwp.GetProperty("outcome").GetDouble().Should().Be(120);
+    }
+
+    [Theory]
+    [InlineData(100.0, false)]
+    [InlineData(null, true)]
+    public async Task Bwp_WithOnlyOneKindOfScheduleAndNoTherapySettings_StillHasAProfile(double? sensitivity, bool hasTargets)
+    {
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 0, hasProfile: false, sensitivity: sensitivity, hasTargets: hasTargets);
+
+        bwp.GetProperty("errors").EnumerateArray().Select(e => e.GetString())
+            .Should().NotContain("Missing need a treatment profile");
+    }
+
+    [Fact]
     public async Task Bwp_WithoutAProfile_ReportsTheMissingProfile()
     {
-        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 0, hasProfile: false);
+        var bwp = await BwpAsync(readingAgeMinutes: 0, iob: 0, hasProfile: false, sensitivity: null, hasTargets: false);
 
         bwp.GetProperty("errors").EnumerateArray().Select(e => e.GetString())
             .Should().Equal("Missing need a treatment profile");

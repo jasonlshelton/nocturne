@@ -703,12 +703,14 @@ msgstr "Actograma con navegación mediante teclado"
 
 #. 0: String(h).padStart(2, '0')
 #. 0: hour % 24 === 0 && hour < 48 ? '0' \\: hour % 24
+#. 0: value.toFixed(1)
 #. 0: element.hours || 3
 #. 0: element.hours || 3
 #. 0: preview.hours
 #. 0: h
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
 #: src/lib/components/actogram/Actogram.svelte
+#: src/lib/components/alerts/leafValueText.svelte.ts
 #: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/clock-builder/ElementInspector.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
@@ -913,6 +915,7 @@ msgstr "Crear"
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/entries/EntryEditDialog.svelte
 #: src/lib/components/meals/MealBolusDialog.svelte
+#: src/lib/components/patient/CarbAbsorptionRateCard.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/reports/loop-analysis/ExerciseAdjustmentChoice.svelte
 #: src/lib/components/schedule/GlucoseScheduleEditor.svelte
@@ -3582,6 +3585,7 @@ msgstr "Error al cargar las entradas recientes."
 #: src/lib/components/food/AddFoodDialog.svelte
 #: src/lib/components/meal-matching/MealMatchReviewDialog.svelte
 #: src/lib/components/meals/MealBolusDialog.svelte
+#: src/lib/components/patient/CarbAbsorptionRateCard.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
 #: src/lib/components/profile/RawMmolSchedulesAlert.svelte
 #: src/lib/components/schedule/GlucoseScheduleEditor.svelte
@@ -5675,6 +5679,7 @@ msgstr "Insulina en bolos:"
 msgid "Total carbs:"
 msgstr "Carbohidratos totales:"
 
+#. 0: value.toFixed(1)
 #. 0: m
 #. 0: m
 #. 0: snapshot.cob.toFixed(0)
@@ -5692,6 +5697,7 @@ msgstr "Carbohidratos totales:"
 #. 0: count
 #. 0: g
 #. 0: numberText(slide.carbNumber?.grams ?? 0)
+#: src/lib/components/alerts/leafValueText.svelte.ts
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
@@ -5772,6 +5778,7 @@ msgstr "GRI"
 #~ msgid "GRI Score"
 #~ msgstr "Puntuación GRI"
 
+#. 0: value.toFixed(digits)
 #. 0: snapshot.enactedBolusVolume.toFixed(2)
 #. 0: iob.toFixed(2)
 #. 0: iob.toFixed(1)
@@ -5788,6 +5795,7 @@ msgstr "GRI"
 #. 0: decimalText(u, 1)
 #. 0: decimalText(slide.signatureBolus?.units ?? 0, 2)
 #. 0: insulinStats?.avgBolus?.toFixed(1) ?? "--"
+#: src/lib/components/alerts/leafValueText.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
@@ -6021,7 +6029,10 @@ msgstr "Basal: {0} U"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
+#: src/lib/components/dashboard/glucose-chart/dialogs/DeliveryInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
+#: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
+#: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 #: src/lib/components/dashboard/glucose-chart/dialogs/TreatmentInspectionDialog.svelte
 #: src/lib/components/reports/RetrospectiveStats.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
@@ -6970,6 +6981,7 @@ msgstr "Loop"
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/patient/PatientClinicalForm.svelte
 #: src/lib/components/trackers/age.svelte.ts
+#: src/routes/(authenticated)/settings/profile/+page.svelte
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 #: src/routes/(unauthenticated)/setup/(guided)/devices/DeviceSetupItem.svelte
 msgid "Not set"
@@ -9987,7 +9999,6 @@ msgstr "Minutos sin datos"
 #: src/lib/components/settings/alarm-profile/AlarmGeneralTab.svelte
 #: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
 #: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
 msgid "minutes"
 msgstr "minutos"
 
@@ -10076,20 +10087,17 @@ msgstr "+ Añadir"
 #~ msgid "Re-raise if Unacknowledged"
 #~ msgstr "Volver a activar si no se confirma"
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Repeat alarm if not acknowledged"
-msgstr "Repetir la alarma si no se confirma"
+#~ msgid "Repeat alarm if not acknowledged"
+#~ msgstr "Repetir la alarma si no se confirma"
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Re-raise every"
-msgstr "Volver a activar cada"
+#~ msgid "Re-raise every"
+#~ msgstr "Volver a activar cada"
 
 #~ msgid "Escalate Volume"
 #~ msgstr "Aumentar volumen"
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Get louder each time"
-msgstr "Subir el volumen cada vez"
+#~ msgid "Get louder each time"
+#~ msgstr "Subir el volumen cada vez"
 
 #~ msgid "Auto-extend snooze if trending in correct direction"
 #~ msgstr ""
@@ -10654,9 +10662,8 @@ msgstr "{0} días"
 #~ msgid "<0>The lighter shaded area</0> (10th-90th percentile) shows where you are 80% of the time."
 #~ msgstr "<0>La zona sombreada más clara</0> (percentiles 10-90) muestra dónde estás el 80% del tiempo."
 
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Target: ≥70%"
-msgstr "Objetivo: ≥70%"
+#~ msgid "Target: ≥70%"
+#~ msgstr "Objetivo: ≥70%"
 
 #: src/routes/(authenticated)/reports/day-in-review/+page.svelte
 msgid "GMI"
@@ -10672,16 +10679,14 @@ msgstr "CV"
 #~ msgid "Below Range"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Target: <4%"
-msgstr "Objetivo: <4%"
+#~ msgid "Target: <4%"
+#~ msgstr "Objetivo: <4%"
 
 #~ msgid "Above Range"
 #~ msgstr ""
 
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
-msgid "Target: <25%"
-msgstr "Objetivo: <25%"
+#~ msgid "Target: <25%"
+#~ msgstr "Objetivo: <25%"
 
 #~ msgid "<0/> Glucose Pattern (24-hour overlay)"
 #~ msgstr "<0/> Patrón de glucosa (superposición de 24 horas)"
@@ -13154,9 +13159,7 @@ msgstr "DIA"
 msgid "Carbs/hr"
 msgstr "Hidratos/h"
 
-#. 0: therapy.carbsHr ?? "-"
-#. 0: therapy.carbsHr ?? "-"
-#: src/routes/(authenticated)/settings/profile/+page.svelte
+#. 0: value
 #: src/routes/(authenticated)/settings/profile/+page.svelte
 #, python-brace-format
 msgid "{0} g/hr"
@@ -14981,7 +14984,9 @@ msgstr "Preajuste"
 msgid "<0/> Swap"
 msgstr "<0/> Intercambiar"
 
+#. 0: value.toFixed(digits)
 #. 0: dayCount(p.from, p.to)
+#: src/lib/components/alerts/leafValueText.svelte.ts
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #, python-brace-format
 msgid "{0}d"
@@ -15284,6 +15289,7 @@ msgstr "Con problemas"
 msgid "Total: {0} records deleted"
 msgstr "Total: {0} registros eliminados"
 
+#. 0: value.toFixed(2)
 #. 0: m
 #. 0: (point.profileBasalRate ?? 0).toFixed(2)
 #. 0: d.basalRate.toFixed(2)
@@ -15291,6 +15297,7 @@ msgstr "Total: {0} registros eliminados"
 #. 0: data.injection.estimatedRate
 #. 0: data.scheduledBasal.toFixed(3)
 #. 0: attributeValue(ProfileAttribute.Basal, basal.value)
+#: src/lib/components/alerts/leafValueText.svelte.ts
 #: src/lib/components/alerts/summarizeCondition.svelte.ts
 #: src/lib/components/reports/InsulinDeliveryChart.svelte
 #: src/lib/components/reports/sleep/single-night/Hypnogram.svelte
@@ -17203,20 +17210,16 @@ msgstr "Mediana ({0})"
 #~ msgid "Target: ≤33%. Lower means steadier glucose with fewer ups and downs."
 #~ msgstr "Objetivo: ≤33%. Un valor menor significa una glucosa más estable, con menos subidas y bajadas."
 
-#. 0: bgOr(edges?.low); 1: bgLabel()
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #, python-brace-format
-msgid "Time spent below {0} {1} (target: <4%)"
-msgstr "Tiempo pasado por debajo de {0} {1} (objetivo: <4%)"
+#~ msgid "Time spent below {0} {1} (target: <4%)"
+#~ msgstr "Tiempo pasado por debajo de {0} {1} (objetivo: <4%)"
 
 #~ msgid "<0>Action needed:</0> You're experiencing more lows than recommended. Discuss with your care team about adjusting your treatment."
 #~ msgstr ""
 
-#. 0: bgOr(edges?.high); 1: bgLabel()
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #, python-brace-format
-msgid "Time spent above {0} {1} (target: <25%)"
-msgstr "Tiempo pasado por encima de {0} {1} (objetivo: <25%)"
+#~ msgid "Time spent above {0} {1} (target: <25%)"
+#~ msgstr "Tiempo pasado por encima de {0} {1} (objetivo: <25%)"
 
 #~ msgid "<0>Consider:</0> Look at post-meal patterns and correction doses. Your AGP report can help identify when highs occur most."
 #~ msgstr ""
@@ -20817,11 +20820,9 @@ msgstr "No hay datos para esta ventana"
 #~ msgid "Target for time below {0} {1} is under 4%. Discuss any patterns with your care team."
 #~ msgstr ""
 
-#. 0: bgOr(edges?.high); 1: bgLabel()
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #, python-brace-format
-msgid "Target for time above {0} {1} is under 25%. The AGP report shows the times of day when highs occur most."
-msgstr "El objetivo de tiempo por encima de {0} {1} es inferior al 25%. El informe AGP muestra en qué momentos del día se producen las subidas."
+#~ msgid "Target for time above {0} {1} is under 25%. The AGP report shows the times of day when highs occur most."
+#~ msgstr "El objetivo de tiempo por encima de {0} {1} es inferior al 25%. El informe AGP muestra en qué momentos del día se producen las subidas."
 
 #~ msgid "<0/> Limited data may affect report accuracy."
 #~ msgstr "<0/> Los datos limitados pueden afectar a la precisión del informe."
@@ -23034,10 +23035,9 @@ msgstr "TIR después"
 #~ msgid "· {0} readings"
 #~ msgstr "· {0} lecturas"
 
-#: src/routes/(authenticated)/reports/+page.svelte
 #, python-format
-msgid "Consensus target: at least 70% of time in range."
-msgstr "Objetivo de consenso: al menos un 70% de tiempo en rango."
+#~ msgid "Consensus target: at least 70% of time in range."
+#~ msgstr "Objetivo de consenso: al menos un 70% de tiempo en rango."
 
 #~ msgid "Estimated A1C"
 #~ msgstr "A1C estimada"
@@ -23134,6 +23134,7 @@ msgid "Above {0}%"
 msgstr "Por encima del {0}%"
 
 #: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/flag-rule-text.svelte.ts
 #: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
 #: src/lib/components/reports/loop-analysis/EventList.svelte
@@ -23142,6 +23143,7 @@ msgid "Below range"
 msgstr "Por debajo del rango"
 
 #: src/lib/components/people/PeopleRoster.svelte
+#: src/lib/components/people/flag-rule-text.svelte.ts
 #: src/lib/components/people/people-column-text.svelte.ts
 #: src/lib/components/people/people-sort-text.svelte.ts
 #: src/routes/(authenticated)/reports/executive-summary/+page.svelte
@@ -23371,11 +23373,9 @@ msgstr "<0/> basales temporales al día de media."
 msgid "<0/> zero or suspend temp basals were recorded."
 msgstr "<0/> basales temporales a cero o suspendidas registradas."
 
-#. 0: bgOr(edges?.low); 1: bgLabel()
-#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
 #, python-brace-format
-msgid "Target for time below {0} {1} is under 4%."
-msgstr "El objetivo de tiempo por debajo de {0} {1} es inferior al 4%."
+#~ msgid "Target for time below {0} {1} is under 4%."
+#~ msgstr "El objetivo de tiempo por debajo de {0} {1} es inferior al 4%."
 
 #: src/routes/(authenticated)/reports/insulin-delivery/+page.svelte
 msgid "A typical split is around 50/50, and it varies with diet, activity and individual needs."
@@ -25394,7 +25394,7 @@ msgstr "Cuando el script indique que Nocturne responde, abre <0/> en un navegado
 #~ msgid "Based on {0} {1} of data ({2} recommended)"
 #~ msgstr ""
 
-#: src/lib/components/treatments/TreatmentEditDialog.svelte
+#: src/lib/components/treatments/edit-dialog/inferred-device-event-text.svelte.ts
 msgid "Nocturne inferred this sensor start from the warm-up gap in your CGM's readings. Correct the time if it is off, or delete it if this was not a sensor change."
 msgstr "Nocturne ha deducido el inicio de este sensor a partir del intervalo de calentamiento sin lecturas del MCG. Corrige la hora si es incorrecta o elimina el evento si no hubo cambio de sensor."
 
@@ -32892,19 +32892,15 @@ msgstr "Nocturne utiliza las tasas basales, los ratios de hidratos de carbono, l
 msgid "Enter the values the care team set. Nocturne never suggests or adjusts doses."
 msgstr "Introduce los valores establecidos por tu equipo médico. Nocturne nunca propone ni ajusta dosis."
 
-#: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
-msgid "Any schedule left out uses Nocturne's built-in default instead. If you use any of these settings, enter your insulin sensitivity and target range as well."
-msgstr "Para cualquier horario que omitas se utilizará el valor predeterminado de Nocturne. Si utilizas alguno de estos ajustes, introduce también tu sensibilidad a la insulina y tu intervalo objetivo."
+#~ msgid "Any schedule left out uses Nocturne's built-in default instead. If you use any of these settings, enter your insulin sensitivity and target range as well."
+#~ msgstr "Para cualquier horario que omitas se utilizará el valor predeterminado de Nocturne. Si utilizas alguno de estos ajustes, introduce también tu sensibilidad a la insulina y tu intervalo objetivo."
 
-#. 0: voice.name; 1: voice.name
-#: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
 #, python-brace-format
-msgid "Any schedule left out uses Nocturne's built-in default instead. If {0} uses any of these settings, enter {1}'s insulin sensitivity and target range as well."
-msgstr "Para cualquier horario que omitas se utilizará el valor predeterminado de Nocturne. Si {0} utiliza alguno de estos ajustes, introduce también la sensibilidad a la insulina y el intervalo objetivo de {1}."
+#~ msgid "Any schedule left out uses Nocturne's built-in default instead. If {0} uses any of these settings, enter {1}'s insulin sensitivity and target range as well."
+#~ msgstr "Para cualquier horario que omitas se utilizará el valor predeterminado de Nocturne. Si {0} utiliza alguno de estos ajustes, introduce también la sensibilidad a la insulina y el intervalo objetivo de {1}."
 
-#: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
-msgid "Any schedule left out uses Nocturne's built-in default instead. If any of these settings are in use, enter the insulin sensitivity and target range as well."
-msgstr "Para cualquier horario que omitas se utilizará el valor predeterminado de Nocturne. Si se utiliza alguno de estos ajustes, introduce también la sensibilidad a la insulina y el intervalo objetivo."
+#~ msgid "Any schedule left out uses Nocturne's built-in default instead. If any of these settings are in use, enter the insulin sensitivity and target range as well."
+#~ msgstr "Para cualquier horario que omitas se utilizará el valor predeterminado de Nocturne. Si se utiliza alguno de estos ajustes, introduce también la sensibilidad a la insulina y el intervalo objetivo."
 
 #. 0: unitLabel
 #: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
@@ -36839,13 +36835,11 @@ msgstr "Opciones de aplazamiento rápido"
 msgid "<0/> Snooze settings"
 msgstr "<0/> Ajustes de aplazamiento"
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Re-raise if unacknowledged"
-msgstr "Volver a activar si no se confirma"
+#~ msgid "Re-raise if unacknowledged"
+#~ msgstr "Volver a activar si no se confirma"
 
-#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
-msgid "Escalate volume"
-msgstr "Aumentar el volumen"
+#~ msgid "Escalate volume"
+#~ msgstr "Aumentar el volumen"
 
 #: src/lib/components/settings/alarm-profile/AlarmVisualTab.svelte
 msgid "Screen flash"
@@ -54628,7 +54622,7 @@ msgstr "Vista:"
 msgid "Changes not saved"
 msgstr "Cambios sin guardar"
 
-#. 0: wholePercent(thresholds.sufficientWear)
+#. 0: wholePercent(sufficientWear)
 #: src/lib/components/people/PeopleRoster.svelte
 msgid "Sensor wear, limited data under {0}"
 msgstr "Uso del sensor: datos limitados por debajo de {0}"
@@ -59796,150 +59790,373 @@ msgstr "Ningún canal del nivel 0 envía alertas. La primera se envía al siguie
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/routes/(authenticated)/reports/data-quality/+page.svelte
 msgid "Erroneous readings"
-msgstr ""
+msgstr "Lecturas erróneas"
 
 #: src/lib/navigation/report-navigation.svelte.ts
 msgid "Readings that the sensor marked as not reliable. Only some uploaders can send them."
-msgstr ""
+msgstr "Lecturas que el sensor ha marcado como no fiables. Solo algunas aplicaciones de envío de datos pueden enviarlas."
 
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
 msgid "Sensor error"
-msgstr ""
+msgstr "Error del sensor"
 
 #. 0: episode.source
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "No readings: sensor error from {0}"
-msgstr ""
+msgstr "Sin lecturas: error del sensor de {0}"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "No readings: sensor error"
-msgstr ""
+msgstr "Sin lecturas: error del sensor"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "Trio reported a sensor problem"
-msgstr ""
+msgstr "Trio notificó un problema del sensor"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "No readings: Trio reported a sensor problem until the next reading"
-msgstr ""
+msgstr "Sin lecturas: Trio notificó un problema del sensor hasta la siguiente lectura"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "No readings: Trio reported a sensor problem, with no reading after it yet"
-msgstr ""
+msgstr "Sin lecturas: Trio notificó un problema del sensor y todavía no hay lecturas posteriores"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "Show chart"
-msgstr ""
+msgstr "Mostrar gráfica"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "<0/> Episode"
-msgstr ""
+msgstr "<0/> Episodio"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "<0/>Finger stick"
-msgstr ""
+msgstr "<0/>Glucemia capilar"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Invalid readings"
-msgstr ""
+msgstr "Lecturas no válidas"
 
 #. 0: bgLabel()
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "Values ({0})"
-msgstr ""
+msgstr "Valores ({0})"
 
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "Not counted"
-msgstr ""
+msgstr "No contabilizado"
 
 #. 0: episode.uncertainCount
 #: src/lib/components/reports/erroneous-readings/ErrorDayCard.svelte
 msgid "· {0} uncertain"
-msgstr ""
+msgstr "· {0} de fiabilidad incierta"
 
 #: src/lib/components/reports/erroneous-readings/days.svelte.ts
 msgid "# invalid reading"
 msgid_plural "# invalid readings"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# lectura no válida"
+msgstr[1] "# lecturas no válidas"
 
 #: src/lib/components/reports/erroneous-readings/days.svelte.ts
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "# on its own"
 msgid_plural "# on their own"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "# aislada"
+msgstr[1] "# aisladas"
 
 #. 0: reading
 #: src/lib/components/dashboard/glucose-chart/engine/point-inspection.svelte.ts
 msgid "Sensor error, {0}"
-msgstr ""
+msgstr "Error del sensor, {0}"
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Error loading erroneous readings"
-msgstr ""
+msgstr "Error al cargar las lecturas erróneas"
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Readings that the sensor marked as not reliable. Nocturne keeps these readings. It does not use them for time in range, averages, GMI, or alerts."
-msgstr ""
+msgstr "Lecturas que el sensor ha marcado como no fiables. Nocturne conserva estas lecturas, pero no las utiliza para calcular el tiempo en rango, las medias ni el GMI, ni para generar alertas."
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Uncertain readings"
-msgstr ""
+msgstr "Lecturas de fiabilidad incierta"
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Time not counted"
-msgstr ""
+msgstr "Tiempo no contabilizado"
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "The sensor did not mark a reading as not reliable in this period."
-msgstr ""
+msgstr "El sensor no ha marcado ninguna lectura como no fiable durante este periodo."
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "Trio did not report a sensor problem in this period. Your access does not include glucose readings."
-msgstr ""
+msgstr "Trio no ha notificado ningún problema del sensor durante este periodo. Tu acceso no incluye las lecturas de glucemia."
 
 #: src/routes/(authenticated)/reports/data-quality/erroneous-readings/+page.svelte
 msgid "The uploader sends the state of the sensor with each reading. Only some uploaders can send this state. The sensor manufacturer's apps and the cloud connectors do not send it. An episode has at least two invalid readings close together. An uncertain reading still counts in your statistics."
-msgstr ""
+msgstr "La aplicación de envío de datos envía el estado del sensor con cada lectura. Solo algunas aplicaciones pueden enviar este estado. Las aplicaciones del fabricante del sensor y los conectores en la nube no lo envían. Un episodio incluye al menos dos lecturas no válidas próximas entre sí. Las lecturas de fiabilidad incierta sí se incluyen en tus estadísticas."
 
 #: src/lib/components/reports/custom/workspace/GivenChartAdvanced.svelte
 msgid "Choose a fact to show its goals."
-msgstr ""
+msgstr "Selecciona un dato para mostrar sus objetivos."
 
 #. 0: (gap.turnsOff ?? []) .map(therapyCalculationLabel) .join(", ")
 #: src/lib/setup-hub/TherapySettingGapList.svelte
 msgid "<0/> Not known without it: {0}."
-msgstr ""
+msgstr "<0/> Sin este ajuste no se puede determinar: {0}."
 
 #: src/lib/setup-hub/items.svelte.ts
 msgid "Therapy settings incomplete"
-msgstr ""
+msgstr "Configuración terapéutica incompleta"
 
 #: src/lib/setup-hub/items.svelte.ts
 msgid "Some of your therapy settings are not set, so Nocturne cannot calculate some values."
-msgstr ""
+msgstr "Faltan algunos ajustes de tu tratamiento, por lo que Nocturne no puede calcular determinados valores."
 
 #. 0: voice.name
 #: src/lib/setup-hub/items.svelte.ts
 msgid "Some of {0}'s therapy settings are not set, so Nocturne cannot calculate some values."
-msgstr ""
+msgstr "Faltan algunos ajustes del tratamiento de {0}, por lo que Nocturne no puede calcular determinados valores."
 
 #: src/lib/setup-hub/items.svelte.ts
 msgid "Some therapy settings are not set, so Nocturne cannot calculate some values."
-msgstr ""
+msgstr "Faltan algunos ajustes del tratamiento, por lo que Nocturne no puede calcular determinados valores."
 
 #: src/routes/(unauthenticated)/setup/(guided)/[item]/+page.svelte
 msgid "Nocturne cannot calculate some values because these settings are missing. Set each one on the page it links to. This item goes away when no setting is missing."
-msgstr ""
+msgstr "Nocturne no puede calcular determinados valores porque faltan estos ajustes. Configura cada uno en la página correspondiente. Este aviso desaparecerá cuando estén todos configurados."
 
 #: src/routes/(unauthenticated)/setup/(guided)/[item]/+page.svelte
 msgid "No therapy setting is missing."
-msgstr ""
+msgstr "Todos los ajustes del tratamiento están configurados."
 
 #. 0: tddPercent.toFixed(0)
 #: src/lib/components/reports/loop-analysis/DailyProfileBody.svelte
 msgid "{0}% of total insulin"
+msgstr "{0}% de la insulina total"
+
+#. 0: Number(units.toFixed(1))
+#: src/lib/components/alerts/leafValueText.svelte.ts
+msgid "≤ {0} U (estimate)"
+msgstr "≤ {0} U (estimación)"
+
+#: src/lib/components/settings/ConnectorConfigForm.svelte
+msgid "Clear address"
+msgstr "Borrar dirección"
+
+#: src/lib/components/settings/ConnectorConfigForm.svelte
+msgid "Nocturne cannot read the stored address."
+msgstr "Nocturne no puede leer la dirección guardada."
+
+#: src/lib/components/settings/ConnectorConfigForm.svelte
+msgid "Nocturne cannot read the stored address. Enter it again or clear it."
+msgstr "Nocturne no puede leer la dirección guardada. Introdúcela de nuevo o bórrala."
+
+#: src/lib/components/treatments/edit-dialog/inferred-device-event-text.svelte.ts
+msgid "Estimated from the reservoir level. The time is approximate."
+msgstr "Estimado a partir del nivel del reservorio. La hora es aproximada."
+
+#: src/lib/components/treatments/edit-dialog/inferred-device-event-text.svelte.ts
+msgid "Estimated from the battery level. The time is approximate."
+msgstr "Estimado a partir del nivel de la pila. La hora es aproximada."
+
+#: src/lib/components/patient/CarbAbsorptionRateCard.svelte
+msgid "We could not save the carbs absorbed per hour."
+msgstr "No se ha podido guardar la cantidad de hidratos absorbidos por hora."
+
+#: src/lib/components/patient/CarbAbsorptionRateCard.svelte
+#: src/lib/components/patient/CarbAbsorptionRateCard.svelte
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
+msgid "Carbs absorbed per hour"
+msgstr "Hidratos absorbidos por hora"
+
+#: src/lib/components/patient/CarbAbsorptionRateCard.svelte
+msgid "Carbs on board uses this when the therapy profile does not set it."
+msgstr "El cálculo de los hidratos activos utiliza este valor cuando no está definido en el perfil de tratamiento."
+
+#: src/lib/components/patient/CarbAbsorptionRateCard.svelte
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
+msgid "g/hr"
+msgstr "g/h"
+
+#: src/routes/(authenticated)/settings/profile/+page.svelte
+msgid "Set the carbs absorbed per hour"
+msgstr "Configurar los hidratos absorbidos por hora"
+
+#~ msgid "Anything left out stays unset. Insulin on board, carbs on board and the forecast show as not known until it is set."
+#~ msgstr ""
+
+#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
+msgid "No insulin sensitivity was set"
+msgstr "No se había configurado la sensibilidad a la insulina"
+
+#: src/routes/(unauthenticated)/setup/(guided)/therapy/TherapyEntry.svelte
+msgid "Anything left out stays unset. Insulin on board and carbs on board show as not known until the settings they need are set. With no insulin sensitivity, there is no forecast, and Nocturne does not look for compression lows at times with insulin on board."
+msgstr "Los ajustes que dejes en blanco quedarán sin configurar. La insulina activa y los hidratos activos se mostrarán como desconocidos hasta que se configuren los ajustes necesarios. Sin sensibilidad a la insulina, no habrá previsión de glucemia y Nocturne no buscará falsas bajadas por compresión cuando haya insulina activa."
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "The sync works, but the source sends no glucose readings. Make sure that sharing is on in the app for your sensor."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "<0/> No new readings"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "No new readings"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDetailsDialog.svelte
+msgid "The sync works, but the source sends no glucose readings. Make sure that sharing is on in the app for your sensor, then sync again. Nocturne gets the readings that the source still keeps."
+msgstr ""
+
+#: src/lib/components/settings/alarm-profile/AlarmSnoozeTab.svelte
+msgid "The alert rule sets how often an alert repeats. <0>Change the repeat in the alert rule</0>"
+msgstr ""
+
+#: src/lib/components/patient/PatientDeviceManager.svelte
+msgid "Sensor change detection"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/data-quality/+page.svelte
+msgid "<0/> Sensor change detection"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/data-quality/+page.svelte
+msgid "Sensor starts that Nocturne adds on its own"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/data-quality/+page.svelte
+msgid "Find sensor changes from gaps"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/data-quality/+page.svelte
+msgid "Nocturne adds a sensor start when your readings stop for about as long as the sensor takes to warm up. It also adds one when your readings stop for longer and a report in the gap says a sensor is warming up. It adds none if you or an app recorded a sensor change in the last 30 days."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/data-quality/+page.svelte
+msgid "When you turn this off, the sensor starts that Nocturne added are hidden. They are not deleted. Turn it on again to show them."
+msgstr ""
+
+#: src/lib/utils/target-group-text.svelte.ts
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Older or high risk"
+msgstr ""
+
+#: src/lib/utils/target-group-text.svelte.ts
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Pregnancy, type 1"
+msgstr ""
+
+#: src/lib/utils/target-group-text.svelte.ts
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Pregnancy, type 2 or gestational"
+msgstr ""
+
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Type 1 or type 2, adult"
+msgstr ""
+
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Adult"
+msgstr ""
+
+#. 0: bgRange(targets.targetLow, targets.targetHigh)
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Range {0}."
+msgstr ""
+
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "No goal for the time in range."
+msgstr ""
+
+#. 0: formatNumber(targets.targetTIR)
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Goal: more than {0}% of the time in range."
+msgstr ""
+
+#. 0: formatNumber(targets.targetTIR); 1: formatNumber(targets.maxTBR)
+#: src/lib/utils/target-group-text.svelte.ts
+msgid "Goal: more than {0}% of the time in range, less than {1}% below it."
+msgstr ""
+
+#. 0: formatNumber(tirGoal)
+#: src/routes/(authenticated)/reports/+page.svelte
+msgid "Consensus target: at least {0}% of time in range."
+msgstr ""
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "We could not save the target group."
+msgstr ""
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "We could not save the target range."
+msgstr ""
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "Target group"
+msgstr ""
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "The target group sets the consensus targets for the People review, its flags, the report figures and the statistics. The AGP report keeps the standard ranges. Your own target range changes only if you use the consensus range."
+msgstr ""
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "Another app manages this profile, so its target range cannot change here."
+msgstr ""
+
+#. 0: bgRange( offered.targetLow, offered.targetHigh )
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "The consensus range for this group is {0}."
+msgstr ""
+
+#: src/lib/components/patient/TargetGroupCard.svelte
+msgid "Use the consensus range"
+msgstr ""
+
+#. 0: formatNumber(targets.targetTIR)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Target: ≥{0}%"
+msgstr ""
+
+#. 0: formatNumber(targets.maxTBR)
+#. 0: formatNumber(targets.maxTAR)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Target: <{0}%"
+msgstr ""
+
+#. 0: formatNumber( targets.maxTBR )
+#. 0: formatNumber( targets.maxTAR )
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "(target: <{0}%)"
+msgstr ""
+
+#. 0: bgOr(edges?.low); 1: bgLabel()
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Time spent below {0} {1} <0/>"
+msgstr ""
+
+#. 0: bgOr(edges?.low); 1: bgLabel(); 2: formatNumber(targets.maxTBR)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Target for time below {0} {1} is under {2}%."
+msgstr ""
+
+#. 0: bgOr(edges?.high); 1: bgLabel()
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Time spent above {0} {1} <0/>"
+msgstr ""
+
+#. 0: bgOr(edges?.high); 1: bgLabel(); 2: formatNumber(targets.maxTAR)
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "Target for time above {0} {1} is under {2}%."
+msgstr ""
+
+#: src/routes/(authenticated)/reports/executive-summary/+page.svelte
+msgid "<0/> The AGP report shows the times of day when highs occur most."
 msgstr ""

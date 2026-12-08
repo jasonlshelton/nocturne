@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4;
@@ -27,7 +28,7 @@ public class StateSpanRepository : IStateSpanRepository
     private readonly IDuplicateLinker _linker;
     private readonly IAuditContext _auditContext;
     private readonly ILogger<StateSpanRepository> _logger;
-    private readonly ILegacyReadCacheInvalidation? _legacyReads;
+    private readonly IRecordChangePublisher? _changes;
 
     /// <summary>
     /// Every <see cref="StateSpanCategory"/> name outside <see cref="StateSpanOrigin.ActivityCategories"/>.
@@ -58,25 +59,24 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="linker">Links committed inserts into their duplicate groups</param>
     /// <param name="auditContext">The audit context for tracking mutations</param>
     /// <param name="logger">Logger instance</param>
-    /// <param name="legacyReads">Optional; null clears no legacy read cache.</param>
+    /// <param name="changes">Told of each committed state span write, when registered</param>
     public StateSpanRepository(
         INocturneDbContextFactory contexts,
         IDuplicateLinker linker,
         IAuditContext auditContext,
         ILogger<StateSpanRepository> logger,
-        ILegacyReadCacheInvalidation? legacyReads = null
+        IRecordChangePublisher? changes = null
     )
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _linker = linker;
         _auditContext = auditContext;
         _logger = logger;
-        _legacyReads = legacyReads;
+        _changes = changes;
     }
 
-    /// <summary>Tells <see cref="ILegacyReadCacheInvalidation"/> state spans were written, after every committed write.</summary>
-    private Task ReportWrittenAsync() =>
-        _legacyReads?.WrittenAsync([typeof(StateSpan)]) ?? Task.CompletedTask;
+    /// <summary>Publishes that state spans were written, after every committed write, with no span to announce.</summary>
+    private Task ReportWrittenAsync() => _changes.PublishWrittenAsync([typeof(StateSpan)]);
 
     /// <summary>
     /// Get state spans with optional filtering
@@ -726,7 +726,7 @@ public class StateSpanRepository : IStateSpanRepository
         string id,
         StateSpan stateSpan,
         CancellationToken cancellationToken = default
-    ) => EditByIdAsync(id, stateSpan, spans => spans, keepOwner: false, cancellationToken);
+    ) => EditByIdAsync(id, stateSpan, spans => spans, keepRecordId: false, cancellationToken);
 
     /// <summary>
     /// The span of <paramref name="spans"/> whose record id is <paramref name="id"/>, or else whose row id is.
@@ -750,10 +750,10 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="id">The span's record id or row id.</param>
     /// <param name="stateSpan">The edited span.</param>
     /// <param name="scope">The spans the edit may address.</param>
-    /// <param name="keepOwner">
-    /// Keeps the stored <see cref="StateSpanEntity.Source"/> and <see cref="StateSpanEntity.LegacyId"/>, the
-    /// connector that owns the row and the key a resync matches, where the payload carries no record id (V4)
-    /// or only the id it was addressed by (V1).
+    /// <param name="keepRecordId">
+    /// Keeps the stored <see cref="StateSpanEntity.LegacyId"/>, the key a resync matches, where the payload
+    /// carries no record id (V4) or only the id it was addressed by (V1). The stored
+    /// <see cref="StateSpanEntity.Source"/> is kept either way (<see cref="StoredDataSourceExtensions"/>).
     /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The edited span, or null if none of <paramref name="scope"/> has the id.</returns>
@@ -761,7 +761,7 @@ public class StateSpanRepository : IStateSpanRepository
         string id,
         StateSpan stateSpan,
         Func<IQueryable<StateSpanEntity>, IQueryable<StateSpanEntity>> scope,
-        bool keepOwner,
+        bool keepRecordId,
         CancellationToken cancellationToken)
     {
         AtRecordTime([stateSpan]);
@@ -773,8 +773,9 @@ public class StateSpanRepository : IStateSpanRepository
         var (source, legacyId) = (entity.Source, entity.LegacyId);
         StateSpanMapper.UpdateEntity(entity, stateSpan);
         TakeEditedEnd(entity, stateSpan);
-        if (keepOwner)
-            (entity.Source, entity.LegacyId) = (source, legacyId);
+        entity.Source = source;
+        if (keepRecordId)
+            entity.LegacyId = legacyId;
         await db.SaveUploadAsync([], [], db.SaveChangesAsync, cancellationToken);
         await ReportWrittenAsync();
         return StateSpanMapper.ToDomainModel(entity);
@@ -1452,7 +1453,7 @@ public class StateSpanRepository : IStateSpanRepository
         StateSpan stateSpan,
         CancellationToken cancellationToken = default
     ) => EditByIdAsync(
-        id, stateSpan, Activities, keepOwner: true, cancellationToken);
+        id, stateSpan, Activities, keepRecordId: true, cancellationToken);
 
     /// <summary>
     /// Delete an Activity state span by ID

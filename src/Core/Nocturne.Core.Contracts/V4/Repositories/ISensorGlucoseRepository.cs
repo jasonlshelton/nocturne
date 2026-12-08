@@ -145,7 +145,8 @@ public interface ISensorGlucoseRepository
 
     /// <summary>
     /// <see cref="ILegacyKeyedRepository{TRecord}.GetModifiedSinceAsync"/> over the canonical stream: a
-    /// live reading another stream's reading outranks in its bucket is left out, a deleted one is not.
+    /// live reading another stream's reading outranks in its bucket is left out unless it is untrusted,
+    /// and a deleted one is not.
     /// An untrusted reading (<see cref="SensorGlucoseQualityRules.IsTrusted"/>) is
     /// delivered as deleted: a sync client can't see the quality field, and it may hold the reading
     /// from before backfill marked it.
@@ -247,8 +248,8 @@ public interface ISensorGlucoseRepository
 
     /// <summary>
     /// Every live reading attributed to <paramref name="patientDeviceId"/> in [<paramref name="from"/>,
-    /// <paramref name="to"/>], oldest first, carrying only <see cref="V4RecordBase.Timestamp"/> and
-    /// <see cref="V4RecordBase.UtcOffset"/>. Unlike the other reads it includes the copies
+    /// <paramref name="to"/>], oldest first, carrying only <see cref="V4RecordBase.Timestamp"/>,
+    /// <see cref="V4RecordBase.UtcOffset"/> and <see cref="V4RecordBase.DataSource"/>. Unlike the other reads it includes the copies
     /// deduplication hides behind another source's primary: the attributed copy of a reading need not
     /// be the one that is shown, and the device's own series must not lose it.
     /// </summary>

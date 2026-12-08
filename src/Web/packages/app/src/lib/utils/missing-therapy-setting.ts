@@ -1,4 +1,5 @@
 import { resolve } from "$app/paths";
+import { MissingTherapySetting as ChartMissingTherapySetting } from "@nocturne/charts/core";
 import type {
   MissingTherapySetting,
   TherapyCalculation,
@@ -41,7 +42,7 @@ export function missingTherapySettingCopy(
       return {
         label: "No carbs absorbed per hour",
         help: "Set the carbs absorbed per hour in the patient record.",
-        href: resolve("/(authenticated)/settings/patient"),
+        href: `${resolve("/(authenticated)/settings/patient")}#carb-absorption-rate`,
       };
     case "sensitivity":
       return {
@@ -64,6 +65,25 @@ export function missingTherapySettingCopy(
   }
 }
 
+/** The labels of several missing settings, as one line. */
+export function missingSettingLabels(
+  settings: readonly MissingTherapySettingValue[]
+): string {
+  return settings
+    .map((setting) => missingTherapySettingCopy(setting).label)
+    .join("; ");
+}
+
+/** The settings missing from either window, in the server's order. */
+export function missingInEither(
+  a: readonly ChartMissingTherapySetting[],
+  b: readonly ChartMissingTherapySetting[]
+): ChartMissingTherapySetting[] {
+  return Object.values(ChartMissingTherapySetting).filter(
+    (s) => a.includes(s) || b.includes(s)
+  );
+}
+
 /** The name of a place that shows a calculation a missing setting turns off. */
 export function therapyCalculationLabel(
   calculation: `${TherapyCalculation}`
@@ -81,5 +101,9 @@ export function therapyCalculationLabel(
       return "Carbs on board in the retrospective";
     case "carbs_on_board_widget":
       return "Carbs on board on the dashboard";
+    case "forecast":
+      return "Glucose forecast";
+    case "compression_low_detection":
+      return "Compression low detection";
   }
 }

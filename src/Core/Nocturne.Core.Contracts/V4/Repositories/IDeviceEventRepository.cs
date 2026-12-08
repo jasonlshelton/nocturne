@@ -104,6 +104,22 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
         DateTime from, DateTime to, IReadOnlyCollection<DeviceEventType> eventTypes, CancellationToken ct = default);
 
     /// <summary>
+    /// The sensor starts the sensor session inference wrote in [<paramref name="from"/>, <paramref name="to"/>),
+    /// oldest first, including those hidden while the tenant has sensor change detection turned off.
+    /// Only the inference reads these, to withdraw them.
+    /// </summary>
+    Task<IReadOnlyList<DeviceEvent>> GetInferredSessionStartsAsync(
+        DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <summary>
+    /// Makes the hidden mark of the tenant's inferred session events agree with
+    /// <paramref name="hidden"/>, which is whether sensor change detection is off. The settings write
+    /// keeps it so; this repairs a tenant whose rows predate the mark.
+    /// </summary>
+    /// <returns>The number of rows whose mark changed.</returns>
+    Task<int> SetInferredSessionStartsHiddenAsync(bool hidden, CancellationToken ct = default);
+
+    /// <summary>
     /// <see cref="IPumpSnapshotRepository.GetArrivalsAsync"/> for the events of <paramref name="eventTypes"/> a
     /// treatment was decomposed into, which carry its correlation id and legacy id, the copies deduplication
     /// hides included.
@@ -122,8 +138,15 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
         DateTime from, DateTime through, IReadOnlyCollection<DeviceEventType> eventTypes, DateTime? storedBy = null,
         CancellationToken ct = default);
 
-    /// <summary>The events with <paramref name="ids"/>, deleted ones included, in no particular order.</summary>
-    Task<IReadOnlyList<DeviceEvent>> GetIncludingDeletedAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+    /// <summary>
+    /// Runs the reactions a live delete through this repository runs, for one that went around it: the
+    /// <paramref name="deleted"/> events, then the copies <paramref name="promoted"/> in their place.
+    /// </summary>
+    /// <param name="deleted">The ids of the events the delete took.</param>
+    /// <param name="promoted">The ids of the live copies it made their group's primary.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    Task ReactToDeleteAsync(
+        IReadOnlyCollection<Guid> deleted, IReadOnlyCollection<Guid> promoted, CancellationToken ct = default);
 
     /// <summary>
     /// The first <paramref name="limit"/> events of <paramref name="eventTypes"/> in [<paramref name="from"/>,
@@ -179,6 +202,7 @@ public interface IDeviceEventRepository : ILegacyKeyedRepository<DeviceEvent>, I
 
     /// <summary>
     /// Retrieve the most recent <see cref="DeviceEvent"/> matching any of the specified <see cref="DeviceEventType"/> values.
+    /// Of a duplicate group only its survivor is read.
     /// </summary>
     /// <param name="eventTypes">Array of <see cref="DeviceEventType"/> values to search for.</param>
     /// <param name="patientDeviceId">Optional filter restricting the search to events linked to a single

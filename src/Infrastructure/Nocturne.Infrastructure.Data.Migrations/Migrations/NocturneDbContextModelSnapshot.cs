@@ -10223,10 +10223,22 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("event_type");
 
+                    b.Property<bool>("InferenceHidden")
+                        .HasColumnType("boolean")
+                        .HasColumnName("inference_hidden");
+
                     b.Property<bool>("IsDuplicate")
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
                         .HasColumnName("is_duplicate");
+
+                    b.Property<bool>("IsInferred")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_inferred");
+
+                    b.Property<long?>("LatestPossibleMills")
+                        .HasColumnType("bigint")
+                        .HasColumnName("latest_possible_mills");
 
                     b.Property<string>("LegacyId")
                         .HasMaxLength(255)
@@ -10986,6 +10998,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                     b.Property<bool>("TakesNoInsulin")
                         .HasColumnType("boolean")
                         .HasColumnName("takes_no_insulin");
+
+                    b.Property<int?>("TargetGroup")
+                        .HasColumnType("integer")
+                        .HasColumnName("target_group");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")

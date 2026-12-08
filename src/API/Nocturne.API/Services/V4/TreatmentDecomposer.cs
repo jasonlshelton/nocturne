@@ -59,7 +59,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private readonly IBGCheckRepository _bgCheckRepository;
     private readonly INoteRepository _noteRepository;
     private readonly IDeviceEventRepository _deviceEventRepository;
-    private readonly IDeviceEventReactor? _deviceEventReactor;
     private readonly IBolusCalculationRepository _bolusCalculationRepository;
     private readonly IStateSpanService _stateSpanService;
     private readonly IProfileActivationRepository _profileActivationRepository;
@@ -96,13 +95,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         IAuditContext auditContext,
         ILogger<TreatmentDecomposer> logger,
         TimeProvider time,
-        IDeviceEventReactor? deviceEventReactor = null,
         IRecordChangePublisher? changes = null)
         : base(logger)
     {
         _time = time;
         _changes = changes;
-        _deviceEventReactor = deviceEventReactor;
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _keys = keys;
         _bolusRepository = bolusRepository;
@@ -590,13 +587,21 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// the uploaders use: the <c>isBasalInsulin</c> flag (legacy AAPS), <c>Correction Bolus</c> from
     /// AAPS (BolusExtension.kt:28), <c>SMB</c> from Trio / iAPS, <c>Automatic Bolus</c>, and any
     /// treatment the uploader flags <c>automatic</c> (Loop's automatic <c>Correction Bolus</c>).
+    /// AAPS also marks an SMB <c>type: "SMB"</c>, and over the v1 API <c>isSMB: true</c>; only its v3
+    /// client names its <c>app</c>, so those two are what mark a v1 upload's SMB. OpenAPS (oref0)
+    /// marks none, and its SMBs cannot be told from the user's corrections.
     /// </summary>
     private static bool IsAlgorithmBolus(Treatment treatment) =>
         treatment.Automatic == true
         || (treatment.IsBasalInsulin == true && treatment.Insulin > 0)
         || (string.Equals(treatment.EventType, TreatmentTypes.CorrectionBolus, StringComparison.OrdinalIgnoreCase) && IsAapsUpload(treatment))
         || string.Equals(treatment.EventType, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(treatment.EventType, TreatmentTypes.AutomaticBolus, StringComparison.OrdinalIgnoreCase);
+        || string.Equals(treatment.EventType, TreatmentTypes.AutomaticBolus, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(treatment.BolusType, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase)
+        || KeptField.Bool(KeptField.Nullable(treatment.AdditionalProperties), IsSmbKey) == true;
+
+    /// <summary>The flag AAPS's v1 client sets on an SMB.</summary>
+    private const string IsSmbKey = "isSMB";
 
     private static V4Models.ProfileActivation BuildProfileActivation(Treatment treatment, Guid? correlationId)
     {
@@ -1142,7 +1147,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 Dia = ScaledRounding.Round(endTimeMs / 3_600_000.0, 1),
                 Peak = (int)(peakTimeMs / 60_000),
                 Concentration = (int)Math.Round(concentrationRatio * 100),
-                Curve = "rapid-acting",
             };
         }
         catch (InvalidOperationException)
@@ -1221,6 +1225,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         await using var db = await _contexts.CreateAsync(ct);
         List<Guid> deviceEventIds = [];
+        IReadOnlyList<Guid> promotedDeviceEventIds = [];
         List<Guid> activationIds = [];
         // Each table's drop commits on its own, so what committed is reported even when a later drop fails.
         List<Type> committed = [];
@@ -1234,11 +1239,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     if (!tableDrops.TryGetValue(table.Model, out var dropIds))
                         continue;
 
-                    var dropped = await table.SoftDeleteAsync(
-                        db, [.. dropIds], source: null, _auditContext, "treatment_reclassified", DuplicateDelete.EveryCopy, ct);
+                    var dropped = await table.SoftDeleteDroppedAsync(
+                        db, [.. dropIds], _auditContext, "treatment_reclassified", DuplicateDelete.EveryCopy, ct);
                     committed.Add(table.Model);
                     if (table.Model == typeof(V4Models.DeviceEvent))
-                        deviceEventIds = dropped.Entities;
+                        (deviceEventIds, promotedDeviceEventIds) = (dropped.Entities, dropped.Promoted);
                     if (table.Model == typeof(V4Models.ProfileActivation))
                         activationIds = dropped.Entities;
                     Logger.LogDebug(
@@ -1267,7 +1272,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         await SettleAfterDeleteAsync(
-            new Removals(committed, deviceEventIds, activationIds), announce: true, react: origin == WriteOrigin.Live, ct);
+            new Removals(committed, deviceEventIds, promotedDeviceEventIds, activationIds), announce: true, react: origin == WriteOrigin.Live, ct);
 
         return [.. tableDrops.Values.SelectMany(ids => ids).Concat(spanDrops)];
     }
@@ -1376,7 +1381,6 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             metadata["insulinDia"] = icfg.Dia.ToString("F1", CultureInfo.InvariantCulture);
             metadata["insulinPeak"] = icfg.Peak.ToString();
             metadata["insulinConcentration"] = icfg.Concentration.ToString();
-            metadata["insulinCurve"] = icfg.Curve;
         }
     }
 
@@ -1590,6 +1594,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             await WriteActivationsAsync(models.Activations, stored, result, TreatmentOf, origin, ct);
             await SettleTempBasalsAsync(models.TempBasals, ct);
 
+            await LinkBolusInsulinsAsync(models.Boluses, ct);
             if (models.Boluses.Count > 0)
                 await _patientDeviceStamper.StampAsync(models.Boluses, V4Models.DeviceAttributionCategories.Bolus, batchSource: null, ct);
             if (models.TempBasals.Count > 0)
@@ -1658,13 +1663,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         List<BatchTreatment> writing, IReadOnlyList<BatchTreatment> batch, StoredRows stored,
         TreatmentDecomposition result, CancellationToken ct)
     {
-        var live = stored.Kinds();
+        var live = stored.Shown();
         var sorted = await InvalidUploads<BatchTreatment>.SortAsync(writing, batch, new InvalidUploadRule<BatchTreatment>(
             t => t.Treatment.Id,
             t => t.Index,
             t => t.Treatment.IsValid,
             (t, valid) => t.Treatment.IsValid = valid,
-            t => live.ContainsKey(t.Treatment.Id!) || stored.SpanKeys.ContainsKey(t.Treatment.Id!),
+            t => live.Contains(t.Treatment.Id!) || stored.SpanKeys.ContainsKey(t.Treatment.Id!),
             t => NamesStoredTreatment(t.Treatment, result),
             _keys.GetDeletedLegacyIdsAsync,
             TreatmentClientId.IsSynthetic), ct);
@@ -1903,7 +1908,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         return [.. writing.Concat(last.Values).OrderBy(t => t.Index)];
     }
 
-    /// <summary>The live rows stored under the batch's legacy ids, one query per table, and the span keys among them.</summary>
+    /// <summary>
+    /// The live rows stored under the batch's legacy ids, one query per table, the span keys among them,
+    /// and the rows of the groups they are in, which hold the rows the caller's history clamp hides too
+    /// (<see cref="IDecomposedTreatmentKeys.GetStoredGroupRowsAsync"/>).
+    /// </summary>
     private sealed record StoredRows(
         IReadOnlyList<V4Models.Bolus> Boluses,
         IReadOnlyList<V4Models.CarbIntake> CarbIntakes,
@@ -1913,49 +1922,43 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         IReadOnlyList<V4Models.DeviceEvent> DeviceEvents,
         IReadOnlyList<V4Models.TempBasal> TempBasals,
         IReadOnlyList<V4Models.ProfileActivation> ProfileActivations,
-        IReadOnlyDictionary<string, HashSet<string>> SpanKeys)
+        IReadOnlyDictionary<string, HashSet<string>> SpanKeys,
+        IReadOnlyList<StoredGroupRow> Group)
     {
+        private static readonly Type[] CorrelationOrder =
+        [
+            typeof(V4Models.Bolus), typeof(V4Models.CarbIntake), typeof(V4Models.BGCheck), typeof(V4Models.Note),
+            typeof(V4Models.BolusCalculation), typeof(V4Models.DeviceEvent), typeof(V4Models.TempBasal),
+            typeof(V4Models.ProfileActivation),
+        ];
+
         /// <summary>
-        /// The correlation id each legacy id's rows carry, from the first table holding a non-empty one,
-        /// in the order the tables are listed here.
+        /// The correlation id each legacy id's group carries, from the first table holding a non-empty one,
+        /// in <see cref="CorrelationOrder"/>.
         /// </summary>
         public Dictionary<string, Guid> CorrelationIds()
         {
             var ids = new Dictionary<string, Guid>(StringComparer.Ordinal);
-            IEnumerable<V4Models.IV4Record>[] tables =
-                [Boluses, CarbIntakes, BGChecks, Notes, BolusCalculations, DeviceEvents, TempBasals, ProfileActivations];
-            foreach (var row in tables.SelectMany(t => t))
+            foreach (var row in Group.OrderBy(r => Array.IndexOf(CorrelationOrder, r.Model)))
             {
-                if (row.LegacyId is { } legacyId && row.CorrelationId is { } correlationId && correlationId != Guid.Empty)
-                    ids.TryAdd(legacyId, correlationId);
+                if (row.CorrelationId is { } correlationId && correlationId != Guid.Empty)
+                    ids.TryAdd(row.LegacyId, correlationId);
             }
 
             return ids;
         }
 
-        /// <summary>The models of <see cref="DecomposedTreatmentTables"/> a live row of each legacy id is stored as.</summary>
-        public Dictionary<string, HashSet<Type>> Kinds()
-        {
-            var kinds = new Dictionary<string, HashSet<Type>>(StringComparer.Ordinal);
-            void Add<T>(IEnumerable<T> rows) where T : V4Models.IV4Record
-            {
-                foreach (var legacyId in rows.Select(r => r.LegacyId).OfType<string>())
-                {
-                    if (!kinds.TryGetValue(legacyId, out var held))
-                        kinds[legacyId] = held = [];
-                    held.Add(typeof(T));
-                }
-            }
+        /// <summary>The models of <see cref="DecomposedTreatmentTables"/> a live row of each legacy id's group is stored as.</summary>
+        public Dictionary<string, HashSet<Type>> Kinds() =>
+            Group.GroupBy(r => r.LegacyId, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Select(r => r.Model).ToHashSet(), StringComparer.Ordinal);
 
-            Add(Boluses);
-            Add(TempBasals);
-            Add(CarbIntakes);
-            Add(BGChecks);
-            Add(Notes);
-            Add(DeviceEvents);
-            Add(BolusCalculations);
-            Add(ProfileActivations);
-            return kinds;
+        /// <summary>The legacy ids a live row the caller's history clamp shows is stored under.</summary>
+        public HashSet<string> Shown()
+        {
+            IEnumerable<V4Models.IV4Record>[] tables =
+                [Boluses, CarbIntakes, BGChecks, Notes, BolusCalculations, DeviceEvents, TempBasals, ProfileActivations];
+            return [.. tables.SelectMany(t => t).Select(r => r.LegacyId).OfType<string>()];
         }
     }
 
@@ -1966,7 +1969,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         var ids = legacyIds.OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
         if (ids.Length == 0)
-            return new StoredRows([], [], [], [], [], [], [], [], new Dictionary<string, HashSet<string>>());
+            return new StoredRows([], [], [], [], [], [], [], [], new Dictionary<string, HashSet<string>>(), []);
 
         Dictionary<string, HashSet<string>> spanKeys;
         await using (var db = await _contexts.CreateAsync(ct))
@@ -1978,17 +1981,24 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 .ToDictionary(g => g.Key, g => g.Select(s => s.Category).ToHashSet(), StringComparer.Ordinal);
         }
 
+        var boluses = (await _bolusRepository.GetByLegacyIdsAsync(ids, ct)).ToList();
+        var carbIntakes = (await _carbIntakeRepository.GetByLegacyIdsAsync(ids, ct)).ToList();
+        var bgChecks = (await _bgCheckRepository.GetByLegacyIdsAsync(ids, ct)).ToList();
+        var notes = (await _noteRepository.GetByLegacyIdsAsync(ids, ct)).ToList();
+        var bolusCalculations = (await _bolusCalculationRepository.GetByLegacyIdsAsync(ids, ct)).ToList();
+        var deviceEvents = (await _deviceEventRepository.GetByLegacyIdsAsync(ids, ct)).ToList();
+        var tempBasals = (await _tempBasalRepository.GetByLegacyIdsAsync(ids, ct)).ToList();
+        var activations = (await _profileActivationRepository.GetByLegacyIdsAsync(ids, ct)).ToList();
+        var group = await _keys.GetStoredGroupRowsAsync(ids, ct)
+            ?? [.. GroupRows(boluses), .. GroupRows(carbIntakes), .. GroupRows(bgChecks), .. GroupRows(notes),
+                .. GroupRows(bolusCalculations), .. GroupRows(deviceEvents), .. GroupRows(tempBasals), .. GroupRows(activations)];
+
         return new StoredRows(
-            [.. await _bolusRepository.GetByLegacyIdsAsync(ids, ct)],
-            [.. await _carbIntakeRepository.GetByLegacyIdsAsync(ids, ct)],
-            [.. await _bgCheckRepository.GetByLegacyIdsAsync(ids, ct)],
-            [.. await _noteRepository.GetByLegacyIdsAsync(ids, ct)],
-            [.. await _bolusCalculationRepository.GetByLegacyIdsAsync(ids, ct)],
-            [.. await _deviceEventRepository.GetByLegacyIdsAsync(ids, ct)],
-            [.. await _tempBasalRepository.GetByLegacyIdsAsync(ids, ct)],
-            [.. await _profileActivationRepository.GetByLegacyIdsAsync(ids, ct)],
-            spanKeys);
+            boluses, carbIntakes, bgChecks, notes, bolusCalculations, deviceEvents, tempBasals, activations, spanKeys, group);
     }
+
+    private static IEnumerable<StoredGroupRow> GroupRows<T>(IEnumerable<T> rows) where T : V4Models.IV4Record =>
+        rows.Where(r => r.LegacyId is not null).Select(r => new StoredGroupRow(typeof(T), r.LegacyId!, r.CorrelationId));
 
     /// <summary>
     /// The pump each writing treatment that attributes a record to one names, created in the device
@@ -2334,10 +2344,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (activations.Count == 0)
             return;
 
+        var kinds = stored.Kinds();
         var unstored = activations
             .Select(a => a.Model.LegacyId)
             .OfType<string>()
-            .Where(id => StoredUnder(stored.ProfileActivations, id) is null)
+            .Where(id => kinds.GetValueOrDefault(id)?.Contains(typeof(V4Models.ProfileActivation)) != true)
             .ToList();
         var deleted = unstored.Count == 0
             ? new HashSet<string>()
@@ -2352,7 +2363,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 continue;
             }
 
-            writes.Add(new ProfileActivationWrite(model, StoredUnder(stored.ProfileActivations, model.LegacyId)));
+            var shown = StoredUnder(stored.ProfileActivations, model.LegacyId);
+            // A stored activation the history clamp hides stays as stored, as a dropped one does
+            // (DecomposedTreatmentTables.SettledAfterDelete): its neighbours need a settle a clamped write cannot read.
+            if (shown is null && model.LegacyId is { } key && kinds.GetValueOrDefault(key)?.Contains(typeof(V4Models.ProfileActivation)) == true)
+            {
+                result.UnchangedRecords.Add(model);
+                continue;
+            }
+
+            writes.Add(new ProfileActivationWrite(model, shown));
         }
 
         if (writes.Count == 0)
@@ -2396,6 +2416,22 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         await _relativeTempBasalRates.ResolveAsync(tempBasals, ct);
+    }
+
+    /// <summary>
+    /// Links each bolus whose context names an insulin the person has to it. A bolus whose context names
+    /// none the person has stays unlinked: the insulin is the person's to add, never made from a label.
+    /// </summary>
+    private async Task LinkBolusInsulinsAsync(List<V4Models.Bolus> boluses, CancellationToken ct)
+    {
+        var unlinked = boluses.Where(b => b.InsulinContext is { PatientInsulinId: var id } && id == Guid.Empty).ToList();
+        if (unlinked.Count == 0)
+            return;
+
+        var insulins = (await _insulinRepo.GetAllAsync(ct)).ToList();
+        foreach (var bolus in unlinked)
+            bolus.InsulinContext = V4Models.PatientInsulinLinker.Link(bolus.InsulinContext!, insulins, V4Models.InsulinRole.Bolus)
+                ?? bolus.InsulinContext;
     }
 
     /// <summary>Links each bolus to the calculation written beside it under its legacy id.</summary>
@@ -2655,7 +2691,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <remarks>
     /// The tables are swept in one transaction, as <see cref="DeleteFromSourceAsync"/>'s are: the
     /// delete takes every copy in each row's duplicate group (<see cref="DuplicateDelete.EveryCopy"/>),
-    /// and a failure on a later table must not leave the treatment half deleted.
+    /// except where a person's delete of a device change keeps an inferred copy
+    /// (<c>DeviceEventRepository.PersonsDeleteOfAsync</c>), and a failure on a later table must
+    /// not leave the treatment half deleted.
     /// </remarks>
     public Task<int> DeleteByLegacyIdAsync(string legacyId, WriteOrigin origin, CancellationToken ct = default) =>
         DeleteByLegacyIdsAsync([legacyId], origin, ct);
@@ -2717,15 +2755,20 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         string[] LegacyIds, string? Source, string Scope, DuplicateDelete Duplicates,
         IQueryable<StateSpanEntity>? Spans, Guid[]? CarbIntakes, IQueryable<NoteEntity>? ServedNotes);
 
-    /// <summary>The tables that lost rows, and the device events and profile activations among them, by row id.</summary>
-    private sealed record Removals(List<Type> Tables, List<Guid> DeviceEventIds, List<Guid> ActivationIds);
+    /// <summary>
+    /// The tables that lost rows, the device events and profile activations among them, and the device
+    /// events promoted in place of deleted ones, by row id.
+    /// </summary>
+    private sealed record Removals(
+        List<Type> Tables, List<Guid> DeviceEventIds, IReadOnlyList<Guid> PromotedDeviceEventIds, List<Guid> ActivationIds);
 
     /// <summary>
     /// Sweeps the decomposed tables in one transaction, since a failure on a later table must not leave
     /// the treatment half deleted, and settles after its commit. These deletes bypass the repository
     /// chokepoint; its device-event reaction is run by <see cref="SettleAfterDeleteAsync"/>, and the
     /// v4-native delete broadcast is deferred to the glucose-unification follow-up. The device events
-    /// the delete took reach the <see cref="IDeviceEventReactor"/> only when <paramref name="react"/>;
+    /// the delete took, and those it promoted, reach the <see cref="IDeviceEventReactor"/>
+    /// (<see cref="IDeviceEventRepository.ReactToDeleteAsync"/>) only when <paramref name="react"/>;
     /// a delete that took nothing settles only when <paramref name="announceNothingDeleted"/>.
     /// </summary>
     private async Task<int> DeleteDecomposedAsync(
@@ -2747,6 +2790,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     {
         var count = delete.ServedNotes is null ? 0 : -await delete.ServedNotes.CountAsync(ct);
         List<Guid> deviceEvents = [];
+        IReadOnlyList<Guid> promotedDeviceEvents = [];
         List<Guid> activations = [];
         List<Type> lostRows = [];
         foreach (var table in DecomposedTreatmentTables.All)
@@ -2757,7 +2801,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             if (result.Count > 0)
                 lostRows.Add(table.Model);
             if (table.Model == typeof(V4Models.DeviceEvent))
-                deviceEvents = result.Entities;
+                (deviceEvents, promotedDeviceEvents) = (result.Entities, result.Promoted);
             if (table.Model == typeof(V4Models.ProfileActivation))
                 activations = result.Entities;
         }
@@ -2779,7 +2823,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 lostRows.Add(typeof(StateSpan));
         }
 
-        return (count, new Removals(lostRows, deviceEvents, activations));
+        return (count, new Removals(lostRows, deviceEvents, promotedDeviceEvents, activations));
     }
 
     /// <summary>
@@ -2796,27 +2840,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         }
 
         if (react)
-            await ReactToDeletedDeviceEventsAsync(removed.DeviceEventIds, ct);
-    }
-
-    /// <summary>
-    /// Runs the <see cref="IDeviceEventReactor"/> the repository chokepoint would have, for device
-    /// events these deletes took out around it. Failures are swallowed for the reason
-    /// <see cref="DeviceEventRepository"/> swallows its own.
-    /// </summary>
-    private async Task ReactToDeletedDeviceEventsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
-    {
-        if (_deviceEventReactor is null || ids.Count == 0)
-            return;
-
-        try
-        {
-            await _deviceEventReactor.OnDeletedAsync(await _deviceEventRepository.GetIncludingDeletedAsync(ids, ct), ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            Logger.LogError(ex, "Device event reaction failed for {Count} deleted event(s)", ids.Count);
-        }
+            await _deviceEventRepository.ReactToDeleteAsync(removed.DeviceEventIds, removed.PromotedDeviceEventIds, ct);
     }
 
     /// <inheritdoc />
@@ -3130,7 +3154,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             return (deleted, lostRows);
         }, ct: ct);
 
-        await SettleAfterDeleteAsync(new Removals(written, [], activationIds), announce: true, react: false, ct);
+        await SettleAfterDeleteAsync(new Removals(written, [], [], activationIds), announce: true, react: false, ct);
         Logger.LogInformation("BulkDelete: removed {Total} v4 treatment records from={From} to={To}", total, from, to);
         return total;
     }
@@ -3139,13 +3163,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// Announces the types a write here made around the repositories, which report their own writes,
     /// after its commit: the rows are not materialised, so the change names no record. A delete names
     /// only the tables that lost rows: each type named moves its facts and starts their evaluation.
-    /// Uncancellable for the reason <see cref="ILegacyReadCacheInvalidation"/> takes no token.
     /// </summary>
     private Task ReportWrittenAsync(IEnumerable<Type> models)
     {
         Type[] written = [.. models];
-        return written.Length == 0 || _changes is null
-            ? Task.CompletedTask
-            : _changes.PublishAsync(RecordsChanged.Written(written), CancellationToken.None);
+        return written.Length == 0 ? Task.CompletedTask : _changes.PublishWrittenAsync(written);
     }
 }

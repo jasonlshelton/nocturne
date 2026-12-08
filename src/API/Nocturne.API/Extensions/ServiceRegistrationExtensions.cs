@@ -1033,6 +1033,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ISensorSessionInferenceService, SensorSessionInferenceService>();
         services.AddSingleton<ISensorSessionInferenceRunner, SensorSessionInferenceRunner>();
         services.AddScheduledJob<SensorSessionInferenceJob>();
+        services.AddScheduledJob<SensorSessionCleanupJob>();
 
         // Device resolution
         services.AddScoped<IDeviceService, DeviceService>();
@@ -1155,6 +1156,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<ProfileVersionsMovedJob>();
         services.AddScoped<ITreatmentDecomposer, TreatmentDecomposer>();
         services.AddScheduledJob<RetireInvalidTreatmentsJob>();
+        services.AddScheduledJob<AapsIcfgInsulinRepairJob>();
         services.AddScoped<IDeviceStatusDecomposer, DeviceStatusDecomposer>();
         services.AddScheduledJob<ApsSnapshotCurvesJob>();
         services.AddScheduledJob<TempBasalOriginCorroborationJob>();
@@ -1318,6 +1320,7 @@ public static class ServiceRegistrationExtensions
         // the static native engine, so a singleton. Backfilled once per tenant.
         services.AddSingleton<IRuleScopeClassifier, RuleScopeClassifier>();
         services.AddScheduledJob<RuleScopeClassBackfillJob>();
+        services.AddScheduledJob<AlarmReraiseMoveJob>();
         services.AddSingleton<IAlertRuleConditionValidator, AlertRuleConditionValidator>();
         services.AddHostedService<AlertRuleConditionAuditService>();
 
