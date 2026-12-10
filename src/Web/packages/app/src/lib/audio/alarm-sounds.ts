@@ -183,8 +183,9 @@ const VIBRATION_PATTERNS: Record<string, number[]> = {
 let audioContext: AudioContext | null = null;
 let currentOscillator: OscillatorNode | null = null;
 let currentGainNode: GainNode | null = null;
-let isPlaying = false;
 let stopRequested = false;
+// Names the playback that owns the shared stop, wake lock and vibration state.
+let playbackGeneration = 0;
 let wakeLock: WakeLockSentinel | null = null;
 let activeNotification: Notification | null = null;
 
@@ -295,31 +296,38 @@ export function canPreventSleep(): boolean {
 /**
  * Request a wake lock to prevent the screen from sleeping
  */
-async function requestWakeLock(): Promise<void> {
+async function requestWakeLock(): Promise<WakeLockSentinel | null> {
   // Runs before the first tone, so no wake lock failure may stop the alarm.
   try {
-    wakeLock = await requestScreenWakeLock();
+    return await requestScreenWakeLock();
   } catch (err) {
     console.debug('Wake lock request failed:', err);
-    return;
+    return null;
   }
-  wakeLock?.addEventListener('release', () => {
-    wakeLock = null;
+}
+
+function holdWakeLock(lock: WakeLockSentinel | null): void {
+  wakeLock = lock;
+  lock?.addEventListener("release", () => {
+    if (wakeLock === lock) wakeLock = null;
   });
+}
+
+async function dropWakeLock(lock: WakeLockSentinel | null): Promise<void> {
+  if (!lock) return;
+  try {
+    await lock.release();
+  } catch {
+    // An alarm must not fail because a wake lock could not be released.
+  }
+  if (wakeLock === lock) wakeLock = null;
 }
 
 /**
  * Release the wake lock
  */
-async function releaseWakeLock(): Promise<void> {
-  if (wakeLock) {
-    try {
-      await wakeLock.release();
-    } catch {
-      // Ignore errors
-    }
-    wakeLock = null;
-  }
+function releaseWakeLock(): Promise<void> {
+  return dropWakeLock(wakeLock);
 }
 
 /**
@@ -439,11 +447,15 @@ export async function playAlarmSound(
   stopAlarmSound();
 
   stopRequested = false;
-  isPlaying = true;
+  const playback = ++playbackGeneration;
+  const ended = () => stopRequested || playback !== playbackGeneration;
 
   // Request wake lock to prevent screen sleep during alarm
+  let lock: WakeLockSentinel | null = null;
   if (options.preventSleep !== false) {
-    await requestWakeLock();
+    lock = await requestWakeLock();
+    if (ended()) return dropWakeLock(lock);
+    holdWakeLock(lock);
   }
 
   // Show system notification if requested
@@ -464,6 +476,7 @@ export async function playAlarmSound(
   const ctx = getAudioContext();
 
   await resumeAudio(ctx);
+  if (ended()) return dropWakeLock(lock);
 
   const gainNode = ctx.createGain();
   currentGainNode = gainNode;
@@ -499,10 +512,10 @@ export async function playAlarmSound(
   }
 
     for (let loop = 0; loop < totalLoops; loop++) {
-      if (stopRequested) break;
+      if (ended()) break;
 
       for (const pattern of definition.patterns) {
-        if (stopRequested) break;
+        if (ended()) break;
         await playTone(ctx, gainNode, pattern, baseVolume);
       }
 
@@ -512,13 +525,14 @@ export async function playAlarmSound(
     }
   } finally {
     gainNode.disconnect();
-    currentGainNode = null;
-    isPlaying = false;
-    stopRequested = false;
 
-    // Clean up native API resources
-    await releaseWakeLock();
-    stopVibration();
+    if (playback === playbackGeneration) {
+      currentGainNode = null;
+      stopRequested = false;
+
+      await releaseWakeLock();
+      stopVibration();
+    }
     // Note: We don't close notification here - let user dismiss it
   }
 }
@@ -564,8 +578,6 @@ export function stopAlarmSound(): void {
   stopVibration();
   closeNotification();
   releaseWakeLock();
-
-  isPlaying = false;
 }
 
 /**
@@ -591,96 +603,20 @@ export function watchAlarmAudio(onChange: (running: boolean) => void): () => voi
   return () => ctx.removeEventListener('statechange', listener);
 }
 
-/**
- * Check if an alarm is currently playing
- */
-export function isAlarmPlaying(): boolean {
-  return isPlaying;
-}
-
-/**
- * Get all available built-in alarm sound definitions
- */
-export function getAlarmDefinitions(): Record<string, { name: string; description: string }> {
-  const result: Record<string, { name: string; description: string }> = {};
-  for (const [id, def] of Object.entries(ALARM_DEFINITIONS)) {
-    result[id] = { name: def.name, description: def.description };
-  }
-  return result;
-}
-
-/**
- * Get all available alarm sounds (built-in + custom)
- */
-export async function getAllAlarmSounds(): Promise<Array<{ id: string; name: string; description: string; isCustom: boolean }>> {
-  const result: Array<{ id: string; name: string; description: string; isCustom: boolean }> = [];
-
-  // Add built-in sounds
-  for (const [id, def] of Object.entries(ALARM_DEFINITIONS)) {
-    result.push({
-      id,
-      name: def.name,
-      description: def.description,
-      isCustom: false,
-    });
-  }
-
-  // Add custom sounds
-  const customSounds = await loadCustomSounds();
-  for (const sound of customSounds) {
-    result.push({
-      id: sound.id,
-      name: sound.name,
-      description: `Custom: ${sound.fileName}`,
-      isCustom: true,
-    });
-  }
-
-  return result;
-}
-
-/**
- * Preview an alarm with visual feedback
- */
-export interface PreviewState {
-  isPlaying: boolean;
-  soundId: string | null;
-}
-
-let previewStateCallbacks: ((state: PreviewState) => void)[] = [];
-
-export function subscribeToPreviewState(callback: (state: PreviewState) => void): () => void {
-  previewStateCallbacks.push(callback);
-  return () => {
-    previewStateCallbacks = previewStateCallbacks.filter(cb => cb !== callback);
-  };
-}
-
-function notifyPreviewState(state: PreviewState): void {
-  previewStateCallbacks.forEach(cb => cb(state));
-}
-
 export async function previewAlarmSound(
   soundId: string,
   options: AlarmSoundOptions = {}
 ): Promise<void> {
-  notifyPreviewState({ isPlaying: true, soundId });
-
-  try {
-    // For preview, disable notifications and wake lock by default
-    await playAlarmSound(soundId, {
-      ...options,
-      showNotification: options.showNotification ?? false,
-      preventSleep: options.preventSleep ?? false,
-    });
-  } finally {
-    notifyPreviewState({ isPlaying: false, soundId: null });
-  }
+  // For preview, disable notifications and wake lock by default
+  await playAlarmSound(soundId, {
+    ...options,
+    showNotification: options.showNotification ?? false,
+    preventSleep: options.preventSleep ?? false,
+  });
 }
 
 export function stopPreview(): void {
   stopAlarmSound();
-  notifyPreviewState({ isPlaying: false, soundId: null });
 }
 
 // ============================================================================
@@ -708,82 +644,88 @@ export function getBrowserCapabilities(): BrowserAlarmCapabilities {
   };
 }
 
-/**
- * Get the vibration pattern for a specific alarm sound
- */
-export function getVibrationPattern(soundId: string): number[] {
-  return VIBRATION_PATTERNS[soundId] ?? [200, 100, 200];
-}
-
 // ============================================================================
-// Custom Sound Upload & Management
+// Custom Sound Storage
 // ============================================================================
 
 const CUSTOM_SOUNDS_STORAGE_KEY = 'nocturne-custom-alarm-sounds';
 export const MAX_CUSTOM_SOUND_SIZE_MB = 5;
 /**
- * Browsers report these files under differing or empty MIME types (`video/webm`, `audio/x-m4a`,
- * `audio/vnd.dlna.adts`, ...), and a data URL decodes only under the canonical one, so a file
- * reported under any other type is stored under the canonical type of its extension.
+ * Browsers report these files under differing or empty MIME types
+ * (`video/webm`, `audio/x-m4a`, `audio/vnd.dlna.adts`, ...), and a data URL
+ * decodes only under the canonical one, so a file reported under any other type
+ * is stored under the canonical type of its extension.
  */
 const CUSTOM_SOUND_TYPE_BY_EXTENSION: Readonly<Record<string, string>> = {
-  '.mp3': 'audio/mpeg',
-  '.wav': 'audio/wav',
-  '.ogg': 'audio/ogg',
-  '.flac': 'audio/flac',
-  '.aac': 'audio/aac',
-  '.m4a': 'audio/mp4',
-  '.webm': 'audio/webm',
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".flac": "audio/flac",
+  ".aac": "audio/aac",
+  ".m4a": "audio/mp4",
+  ".webm": "audio/webm",
 };
-const CUSTOM_SOUND_TYPES = new Set(Object.values(CUSTOM_SOUND_TYPE_BY_EXTENSION));
+const CUSTOM_SOUND_TYPES = new Set(
+  Object.values(CUSTOM_SOUND_TYPE_BY_EXTENSION)
+);
 
 /** The file input's `accept` value for custom sounds. */
 export const CUSTOM_SOUND_ACCEPT = [
   ...CUSTOM_SOUND_TYPES,
   ...Object.keys(CUSTOM_SOUND_TYPE_BY_EXTENSION),
-].join(',');
+].join(",");
 
-export type CustomSoundRejection = 'unsupported-type' | 'too-large' | 'undecodable' | 'timed-out';
+export type CustomSoundRejection =
+  | "unsupported-type"
+  | "too-large"
+  | "undecodable"
+  | "timed-out"
+  | "storage-failed";
 
-/** A custom sound the browser will not store; callers word {@link reason} for the person. */
+/**
+ * A custom sound the browser will not store; callers word {@link reason} for the
+ * person.
+ */
 export class CustomSoundRejectedError extends Error {
   constructor(readonly reason: CustomSoundRejection) {
     super(`Custom sound rejected: ${reason}`);
-    this.name = 'CustomSoundRejectedError';
+    this.name = "CustomSoundRejectedError";
   }
 }
 
 /**
  * The canonical MIME type a custom sound is stored and decoded as.
  *
- * @throws {CustomSoundRejectedError} when the file's type or size is not accepted.
+ * @throws {CustomSoundRejectedError} When the file's type or size is not
+ *   accepted.
  */
 export function resolveCustomSoundType(file: File): string {
-  const dot = file.name.lastIndexOf('.');
+  const dot = file.name.lastIndexOf(".");
   const type = CUSTOM_SOUND_TYPES.has(file.type)
     ? file.type
     : dot < 0
       ? undefined
       : CUSTOM_SOUND_TYPE_BY_EXTENSION[file.name.slice(dot).toLowerCase()];
   if (!type) {
-    throw new CustomSoundRejectedError('unsupported-type');
+    throw new CustomSoundRejectedError("unsupported-type");
   }
   if (file.size > MAX_CUSTOM_SOUND_SIZE_MB * 1024 * 1024) {
-    throw new CustomSoundRejectedError('too-large');
+    throw new CustomSoundRejectedError("too-large");
   }
   return type;
 }
 
 /**
- * The file typed as {@link resolveCustomSoundType} resolves it, which is what its data URL needs to decode.
+ * The file typed as {@link resolveCustomSoundType} resolves it, which is what
+ * its data URL needs to decode.
  *
- * @throws {CustomSoundRejectedError} when the file's type or size is not accepted.
+ * @throws {CustomSoundRejectedError} When the file's type or size is not
+ *   accepted.
  */
 export function asCanonicalCustomSound(file: File): Blob {
   const type = resolveCustomSoundType(file);
   return file.type === type ? file : new Blob([file], { type });
 }
-
 export interface CustomAlarmSound {
   id: string;
   name: string;
@@ -835,26 +777,6 @@ export async function loadCustomSounds(): Promise<CustomAlarmSound[]> {
   return [];
 }
 
-/**
- * Save custom sounds to storage
- */
-async function saveCustomSounds(): Promise<void> {
-  const sounds = Array.from(customSoundsCache.values());
-
-  try {
-    // Try IndexedDB first
-    await saveToIndexedDB(sounds);
-  } catch {
-    // Fall back to localStorage (may fail for large files)
-    try {
-      localStorage.setItem(CUSTOM_SOUNDS_STORAGE_KEY, JSON.stringify(sounds));
-    } catch (err) {
-      console.error('Failed to save custom sounds:', err);
-      throw new Error('Storage quota exceeded. Try removing some custom sounds.', { cause: err });
-    }
-  }
-}
-
 // IndexedDB helpers
 const DB_NAME = 'nocturne-audio';
 const DB_VERSION = 1;
@@ -892,34 +814,42 @@ async function loadFromIndexedDB(): Promise<CustomAlarmSound[] | null> {
   }
 }
 
-async function saveToIndexedDB(sounds: CustomAlarmSound[]): Promise<void> {
+async function writeToIndexedDB(
+  write: (store: IDBObjectStore) => void
+): Promise<void> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(STORE_NAME);
-
-    // Clear existing and add all
-    store.clear();
-    sounds.forEach(sound => store.put(sound));
-
+    const transaction = db.transaction(STORE_NAME, "readwrite");
+    write(transaction.objectStore(STORE_NAME));
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
   });
 }
 
-/**
- * Upload a custom alarm sound from a File
- */
-export async function uploadCustomSound(file: File, name?: string): Promise<CustomAlarmSound> {
+async function writeCustomSound(
+  write: (store: IDBObjectStore) => void
+): Promise<void> {
+  try {
+    await writeToIndexedDB(write);
+  } catch (err) {
+    console.error("Failed to save custom sounds:", err);
+    throw new CustomSoundRejectedError("storage-failed");
+  }
+}
+
+export async function uploadCustomSound(
+  file: File,
+  name?: string
+): Promise<CustomAlarmSound> {
   const audio = asCanonicalCustomSound(file);
   const dataUrl = await readFileAsDataUrl(audio);
 
-  // Validate that the audio can be decoded
   await validateAudioFile(dataUrl);
 
   const sound: CustomAlarmSound = {
     id: `custom-${randomUUID()}`,
-    name: name || file.name.replace(/\.[^.]+$/, ''), // Remove extension for display name
+    name: name || file.name.replace(/\.[^.]+$/, ""),
     fileName: file.name,
     mimeType: audio.type,
     size: file.size,
@@ -927,18 +857,13 @@ export async function uploadCustomSound(file: File, name?: string): Promise<Cust
     createdAt: new Date().toISOString(),
   };
 
-  // Ensure sounds are loaded
   await loadCustomSounds();
-
+  await writeCustomSound((store) => store.put(sound));
   customSoundsCache.set(sound.id, sound);
-  await saveCustomSounds();
 
   return sound;
 }
 
-/**
- * Delete a custom alarm sound
- */
 export async function deleteCustomSound(soundId: string): Promise<boolean> {
   await loadCustomSounds();
 
@@ -946,8 +871,8 @@ export async function deleteCustomSound(soundId: string): Promise<boolean> {
     return false;
   }
 
+  await writeCustomSound((store) => store.delete(soundId));
   customSoundsCache.delete(soundId);
-  await saveCustomSounds();
   return true;
 }
 
@@ -966,53 +891,35 @@ export function isCustomSound(soundId: string): boolean {
   return soundId.startsWith('custom-');
 }
 
-/**
- * Get all custom sounds
- */
-export async function getCustomSounds(): Promise<CustomAlarmSound[]> {
-  return loadCustomSounds();
-}
-
-/**
- * Read a File as a data URL
- */
 function readFileAsDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () =>
-      typeof reader.result === 'string'
+      typeof reader.result === "string"
         ? resolve(reader.result)
-        : reject(new Error('FileReader did not produce a data URL'));
+        : reject(new Error("FileReader did not produce a data URL"));
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
 }
 
-/**
- * Validate that an audio file can be decoded
- */
 async function validateAudioFile(dataUrl: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const audio = new Audio();
 
-    audio.oncanplaythrough = () => {
-      audio.src = ''; // Clean up
-      resolve();
-    };
-
     audio.onerror = () => {
-      reject(new CustomSoundRejectedError('undecodable'));
+      clearTimeout(timeout);
+      reject(new CustomSoundRejectedError("undecodable"));
     };
 
-    // Set a timeout in case the file never loads
     const timeout = setTimeout(() => {
-      audio.src = '';
-      reject(new CustomSoundRejectedError('timed-out'));
+      audio.src = "";
+      reject(new CustomSoundRejectedError("timed-out"));
     }, 10000);
 
     audio.oncanplaythrough = () => {
       clearTimeout(timeout);
-      audio.src = '';
+      audio.src = "";
       resolve();
     };
 
@@ -1038,7 +945,8 @@ export async function playCustomSound(
   stopAlarmSound();
 
   stopRequested = false;
-  isPlaying = true;
+  const playback = ++playbackGeneration;
+  const ended = () => stopRequested || playback !== playbackGeneration;
 
   // Get the data URL
   let dataUrl: string;
@@ -1046,6 +954,7 @@ export async function playCustomSound(
     dataUrl = soundIdOrUrl;
   } else {
     const sound = await getCustomSound(soundIdOrUrl);
+    if (ended()) return;
     if (!sound) {
       throw new Error(`Custom sound not found: ${soundIdOrUrl}`);
     }
@@ -1054,7 +963,9 @@ export async function playCustomSound(
 
   // Request wake lock
   if (options.preventSleep !== false) {
-    await requestWakeLock();
+    const lock = await requestWakeLock();
+    if (ended()) return dropWakeLock(lock);
+    holdWakeLock(lock);
   }
 
   // Show notification if requested
@@ -1087,7 +998,7 @@ export async function playCustomSound(
     const volumeStep = (baseVolume - startVolume) / (ascendDuration / 100);
 
     const volumeInterval = setInterval(() => {
-      if (stopRequested || !currentAudioElement) {
+      if (ended() || !currentAudioElement) {
         clearInterval(volumeInterval);
         return;
       }
@@ -1101,8 +1012,14 @@ export async function playCustomSound(
   }
 
   // Play the audio
+  let checkStop: ReturnType<typeof setInterval> | undefined;
   try {
-    await audio.play();
+    try {
+      await audio.play();
+    } catch (err) {
+      if (ended()) return;
+      throw err;
+    }
 
     // Wait for it to finish or be stopped
     await new Promise<void>((resolve) => {
@@ -1110,24 +1027,26 @@ export async function playCustomSound(
       audio.onerror = () => resolve();
 
       // Check periodically if stop was requested
-      const checkStop = setInterval(() => {
-        if (stopRequested) {
+      checkStop = setInterval(() => {
+        if (ended()) {
           clearInterval(checkStop);
           resolve();
         }
       }, 100);
     });
   } finally {
+    clearInterval(checkStop);
     if (currentAudioElement === audio) {
       audio.pause();
       audio.src = '';
       currentAudioElement = null;
     }
 
-    isPlaying = false;
-    stopRequested = false;
+    if (playback === playbackGeneration) {
+      stopRequested = false;
 
-    await releaseWakeLock();
-    stopVibration();
+      await releaseWakeLock();
+      stopVibration();
+    }
   }
 }

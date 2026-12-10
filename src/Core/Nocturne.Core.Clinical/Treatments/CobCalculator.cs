@@ -40,10 +40,8 @@ public class CobCalculator(
             return deviceCob;
         }
 
-        var treatmentCOB =
-            carbIntakes?.Any() == true
-                ? await FromCarbIntakesAsync(carbIntakes, boluses, tempBasals, suspensions, time, onUnknown, ct)
-                : new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 };
+        var treatmentCOB = await CalculateFromTreatmentsAsync(
+            carbIntakes, boluses, tempBasals, suspensions, time, onUnknown, ct);
         if (treatmentCOB is null)
             return null;
 
@@ -56,11 +54,24 @@ public class CobCalculator(
             RawCarbImpact = treatmentCOB.RawCarbImpact,
             LastCarbs = treatmentCOB.LastCarbs,
             Source = "Care Portal",
-            TreatmentCOB = treatmentCOB,
         };
 
         return result;
     }
+
+    /// <inheritdoc />
+    public async Task<CobResult?> CalculateFromTreatmentsAsync(
+        List<CarbIntake> carbIntakes,
+        List<Bolus>? boluses,
+        List<TempBasal>? tempBasals,
+        PumpSuspensions suspensions,
+        long time,
+        Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null,
+        CancellationToken ct = default
+    ) =>
+        carbIntakes?.Any() == true
+            ? await FromCarbIntakesAsync(carbIntakes, boluses, tempBasals, suspensions, time, onUnknown, ct)
+            : new CobResult { DecayedBy = 0, IsDecaying = 0, RawCarbImpact = 0 };
 
     internal async Task<CobResult?> FromCarbIntakesAsync(
         List<CarbIntake> carbIntakes,
@@ -401,7 +412,8 @@ public class CobCalculator(
             device: null, source: null, limit: 1, offset: 0, descending: true, ct: ct))
             .Select(s => new DeviceReading(
                 s.Timestamp.ToMills(), DeviceSource.Aps, s.Iob, s.Cob,
-                Name: s.AidAlgorithm == AidAlgorithm.Loop ? "Loop" : "OpenAPS", Device: s.Device));
+                Name: s.AidAlgorithm == AidAlgorithm.Loop ? "Loop" : "OpenAPS", Device: s.Device,
+                ReadingMills: ApsStoredColumns.CobMills(s)));
 
         if (new DeviceReadings(aps, []).At(time, live).Cob is not { } reading)
             return null;
@@ -411,7 +423,7 @@ public class CobCalculator(
             Cob = reading.Cob!.Value,
             Source = reading.Name,
             Device = reading.Device,
-            Mills = reading.Mills,
+            Mills = reading.ReadingMills ?? reading.Mills,
             ReportedByDevice = true,
         };
     }

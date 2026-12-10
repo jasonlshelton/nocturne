@@ -95,6 +95,18 @@ public class CobCalculatorTests
         carbRatioEntries: new[] { new ScheduleEntry { TimeAsSeconds = 0, Value = CarbRatio } });
 
     [Fact]
+    public async Task CalculateFromTreatmentsAsync_WithNoCarbIntakes_IsAZeroCobThatIsNotDecaying()
+    {
+        var result = await _calculator.CalculateFromTreatmentsAsync([], null, null, PumpSuspensions.None, 1_000_000);
+
+        Assert.NotNull(result);
+        Assert.Equal(0, result.Cob);
+        Assert.Equal(0, result.DecayedBy);
+        Assert.Equal(0, result.IsDecaying);
+        Assert.Equal(0, result.RawCarbImpact);
+    }
+
+    [Fact]
     public async Task FromCarbIntakes_SnapshotOverload_MatchesAsyncPath_WhenNoDeviceSnapshots()
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -468,6 +480,64 @@ public class CobCalculatorTests
         var result = await _calculator.CalculateTotalAsync(new List<CarbIntake>(), null, null, PumpSuspensions.None, historical);
 
         Assert.Equal(25.0, result.Cob);
+    }
+
+    private static string Iso(long mills) => DateTimeOffset.FromUnixTimeMilliseconds(mills).ToString("O");
+
+    private async Task<CobResult> DeviceCobFromAsync(ApsSnapshot snapshot)
+    {
+        _apsSnapshotRepo
+            .Setup(r => r.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { snapshot });
+
+        return await _calculator.CalculateTotalAsync(new List<CarbIntake>(), null, null, PumpSuspensions.None, Now);
+    }
+
+    private static ApsSnapshot SnapshotAt(long statusMills, AidAlgorithm algorithm) => new()
+    {
+        Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(statusMills).UtcDateTime,
+        AidAlgorithm = algorithm,
+        Cob = 25.0,
+        Device = "device-1",
+    };
+
+    [Fact]
+    public async Task CalculateTotalAsync_LoopDeviceCob_ReportsTheCobTimestampNotTheStatusTime()
+    {
+        var snapshot = SnapshotAt(Now - 2 * Minute, AidAlgorithm.Loop);
+        snapshot.LoopJson = $$$"""{"cob":{"cob":25,"timestamp":"{{{Iso(Now - 4 * Minute)}}}"}}""";
+
+        var result = await DeviceCobFromAsync(snapshot);
+
+        Assert.True(result.ReportedByDevice);
+        Assert.Equal("device-1", result.Device);
+        Assert.Equal(Now - 4 * Minute, result.Mills);
+    }
+
+    [Fact]
+    public async Task CalculateTotalAsync_OpenApsDeviceCob_ReportsTheLaterOfEnactedAndSuggested()
+    {
+        var snapshot = SnapshotAt(Now - 2 * Minute, AidAlgorithm.OpenAps);
+        snapshot.SuggestedJson = $$"""{"timestamp":"{{Iso(Now - 7 * Minute)}}"}""";
+        snapshot.EnactedJson = $$"""{"timestamp":"{{Iso(Now - 5 * Minute)}}"}""";
+
+        var result = await DeviceCobFromAsync(snapshot);
+
+        Assert.Equal(Now - 5 * Minute, result.Mills);
+    }
+
+    [Theory]
+    [InlineData(AidAlgorithm.Loop, """{"cob":{"cob":25}}""")]
+    [InlineData(AidAlgorithm.Loop, "not json")]
+    [InlineData(AidAlgorithm.OpenAps, null)]
+    public async Task CalculateTotalAsync_DeviceCobWithNoCobTimestamp_ReportsTheStatusTime(AidAlgorithm algorithm, string? loopJson)
+    {
+        var snapshot = SnapshotAt(Now - 2 * Minute, algorithm);
+        snapshot.LoopJson = loopJson;
+
+        var result = await DeviceCobFromAsync(snapshot);
+
+        Assert.Equal(Now - 2 * Minute, result.Mills);
     }
 
     #endregion

@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -107,6 +108,12 @@ public class StatisticsController : ControllerBase
     private long UntilMills(DateTime endUtc) =>
         StatisticsService.UntilMills(endUtc, _timeProvider.GetUtcNow());
 
+    private async Task<IEnumerable<SensorGlucose>> CountedAsync(IEnumerable<SensorGlucose> posted, CancellationToken ct)
+    {
+        IReadOnlyCollection<SensorGlucose> readings = [.. posted];
+        return StatisticsReadings.Counted(readings, await DataExclusionTime.ReadAsync(_stateSpanRepository, readings, ct));
+    }
+
     /// <summary>
     /// Calculate basic glucose statistics from provided glucose values
     /// </summary>
@@ -138,7 +145,7 @@ public class StatisticsController : ControllerBase
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
         var result = _statisticsService.CalculateGlycemicVariability(
             request.Values,
-            StatisticsReadings.Counted(request.Entries),
+            await CountedAsync(request.Entries, cancellationToken),
             clock.Zone
         );
         if (result == null)
@@ -153,17 +160,19 @@ public class StatisticsController : ControllerBase
     /// Calculate time in range metrics
     /// </summary>
     /// <param name="request">Request containing entries and optional thresholds</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Time in range metrics including percentages, durations, and episodes</returns>
     [HttpPost("time-in-range")]
     [EnableRateLimiting(ServiceRegistrationExtensions.StatisticsComputeRateLimitPolicy)]
     [RequireScope(Scope.ReportsRead)]
     [RemoteQuery]
-    public ActionResult<TimeInRangeMetrics> CalculateTimeInRange(
-        [FromBody] TimeInRangeRequest request
+    public async Task<ActionResult<TimeInRangeMetrics>> CalculateTimeInRange(
+        [FromBody] TimeInRangeRequest request,
+        CancellationToken cancellationToken = default
     )
     {
         var result = _statisticsService.CalculateTimeInRange(
-            StatisticsReadings.Counted(request.Entries),
+            await CountedAsync(request.Entries, cancellationToken),
             request.Thresholds
         );
         return Ok(result);
@@ -173,16 +182,18 @@ public class StatisticsController : ControllerBase
     /// Calculate glucose distribution across configurable bins
     /// </summary>
     /// <param name="request">Request containing entries and optional bins</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Collection of distribution data points</returns>
     [HttpPost("glucose-distribution")]
     [EnableRateLimiting(ServiceRegistrationExtensions.StatisticsComputeRateLimitPolicy)]
     [RequireScope(Scope.ReportsRead)]
-    public ActionResult<IEnumerable<DistributionDataPoint>> CalculateGlucoseDistribution(
-        [FromBody] GlucoseDistributionRequest request
+    public async Task<ActionResult<IEnumerable<DistributionDataPoint>>> CalculateGlucoseDistribution(
+        [FromBody] GlucoseDistributionRequest request,
+        CancellationToken cancellationToken = default
     )
     {
         var result = _statisticsService.CalculateGlucoseDistribution(
-            StatisticsReadings.Counted(request.Entries),
+            await CountedAsync(request.Entries, cancellationToken),
             request.Bins
         );
         return Ok(result);
@@ -204,7 +215,7 @@ public class StatisticsController : ControllerBase
     )
     {
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
-        return Ok(_statisticsService.CalculateAveragedStats(StatisticsReadings.Counted(entries), clock.Zone));
+        return Ok(_statisticsService.CalculateAveragedStats(await CountedAsync(entries, cancellationToken), clock.Zone));
     }
 
     /// <summary>
@@ -250,7 +261,7 @@ public class StatisticsController : ControllerBase
     /// <summary>
     /// Master glucose analytics function that calculates comprehensive metrics
     /// </summary>
-    /// <param name="request">Request containing sensor glucose readings, boluses, carb intakes, and configuration</param>
+    /// <param name="request">Request containing sensor glucose readings, boluses, and carb intakes. The result is judged by the person's target group.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Comprehensive glucose analytics</returns>
     [HttpPost("comprehensive-analytics")]
@@ -263,11 +274,11 @@ public class StatisticsController : ControllerBase
     {
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
         var result = _statisticsService.AnalyzeGlucoseData(
-            StatisticsReadings.Counted(request.Entries),
+            await CountedAsync(request.Entries, cancellationToken),
             request.Boluses ?? Enumerable.Empty<Bolus>(),
             request.CarbIntakes ?? Enumerable.Empty<CarbIntake>(),
             StatisticsService.ClinicalMinimumDays,
-            request.Config,
+            await _patientRecords.GetTargetPopulationAsync(cancellationToken),
             timeZone: clock.Zone
         );
         return Ok(clock.Annotate(result));
@@ -276,7 +287,7 @@ public class StatisticsController : ControllerBase
     /// <summary>
     /// Extended glucose analytics including GMI, GRI, and clinical target assessment
     /// </summary>
-    /// <param name="request">Request containing sensor glucose readings, boluses, carb intakes, population type, and configuration</param>
+    /// <param name="request">Request containing sensor glucose readings, boluses, carb intakes, and an optional population type</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Extended glucose analytics with modern clinical metrics</returns>
     [HttpPost("extended-analytics")]
@@ -289,7 +300,7 @@ public class StatisticsController : ControllerBase
     {
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
         var result = _statisticsService.AnalyzeGlucoseDataExtended(
-            StatisticsReadings.Counted(request.Entries),
+            await CountedAsync(request.Entries, cancellationToken),
             request.Boluses ?? Enumerable.Empty<Bolus>(),
             request.CarbIntakes ?? Enumerable.Empty<CarbIntake>(),
             request.StartDate is { } start && request.EndDate is { } end
@@ -298,7 +309,6 @@ public class StatisticsController : ControllerBase
             request.StartDate?.AsUtc(),
             request.EndDate?.AsUtc(),
             request.Population ?? await _patientRecords.GetTargetPopulationAsync(cancellationToken),
-            request.Config,
             clock.Zone
         );
         return Ok(clock.Annotate(
@@ -525,7 +535,7 @@ public class StatisticsController : ControllerBase
     {
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
         var result = _statisticsService.AssessDataSufficiency(
-            StatisticsReadings.Counted(request.Entries),
+            await CountedAsync(request.Entries, cancellationToken),
             request.Days,
             request.ExpectedReadingsPerDay,
             clock.Zone
@@ -537,7 +547,7 @@ public class StatisticsController : ControllerBase
     /// <summary>
     /// Get clinical targets for a specific diabetes population
     /// </summary>
-    /// <param name="population">Population type (Type1Adult, Type2Adult, Elderly, Pregnancy, etc.)</param>
+    /// <param name="population">Population type: Type1Adult (0), Elderly (3), Pregnancy (4) or PregnancyType1 (5), by name or number</param>
     /// <returns>Clinical targets for the specified population</returns>
     [HttpGet("clinical-targets/{population}")]
     [RequireScope(Scope.ReportsRead)]
@@ -748,16 +758,18 @@ public class StatisticsController : ControllerBase
     /// Analyze glucose patterns around site changes to identify impact of site age on control
     /// </summary>
     /// <param name="request">Request containing sensor glucose readings, device events, and analysis parameters</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Site change impact analysis with averaged glucose patterns</returns>
     [HttpPost("site-change-impact")]
     [EnableRateLimiting(ServiceRegistrationExtensions.StatisticsComputeRateLimitPolicy)]
     [RequireScope(Scope.ReportsRead)]
-    public ActionResult<SiteChangeImpactAnalysis> CalculateSiteChangeImpact(
-        [FromBody] SiteChangeImpactRequest request
+    public async Task<ActionResult<SiteChangeImpactAnalysis>> CalculateSiteChangeImpact(
+        [FromBody] SiteChangeImpactRequest request,
+        CancellationToken cancellationToken = default
     )
     {
         var result = _statisticsService.CalculateSiteChangeImpact(
-            StatisticsReadings.Counted(request.Entries),
+            await CountedAsync(request.Entries, cancellationToken),
             request.DeviceEvents,
             request.HoursBeforeChange,
             request.HoursAfterChange,
@@ -810,6 +822,29 @@ public class StatisticsController : ControllerBase
         );
         result.IsBasalEstimated = fill.Uncounted;
         return Ok(result);
+    }
+
+    /// <summary>
+    /// The time in [<paramref name="startDate"/>, <paramref name="endDate"/>), up to now, that statistics leave out,
+    /// so a report can say how much of its period its figures do not use.
+    /// </summary>
+    /// <param name="startDate">Start of the period (inclusive, UTC).</param>
+    /// <param name="endDate">End of the period (exclusive, UTC).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    [HttpGet("excluded-time")]
+    [RequireScope(Scope.GlucoseRead)]
+    [RemoteQuery]
+    public async Task<ActionResult<ExcludedTimeSummary>> GetExcludedTime(
+        [FromQuery] DateTime startDate,
+        [FromQuery] DateTime endDate,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (this.RejectDateSpan(startDate, endDate) is { } overlong)
+            return overlong;
+
+        return Ok(await DataExclusionTime.SummariseAsync(
+            _stateSpanRepository, startDate.ToMills(), UntilMills(endDate), cancellationToken));
     }
 
     /// <summary>
@@ -1110,11 +1145,6 @@ public class GlucoseAnalyticsRequest
     /// Optional collection of carb intakes
     /// </summary>
     public IEnumerable<CarbIntake>? CarbIntakes { get; set; }
-
-    /// <summary>
-    /// Optional extended analysis configuration
-    /// </summary>
-    public ExtendedAnalysisConfig? Config { get; set; }
 }
 
 /// <summary>
@@ -1140,12 +1170,8 @@ public class ExtendedGlucoseAnalyticsRequest
     /// <summary>
     /// Diabetes population type for clinical target assessment; the person's target group when null
     /// </summary>
+    [EnumDataType(typeof(DiabetesPopulation))]
     public DiabetesPopulation? Population { get; set; }
-
-    /// <summary>
-    /// Optional extended analysis configuration
-    /// </summary>
-    public ExtendedAnalysisConfig? Config { get; set; }
 
     /// <summary>
     /// Start of the window the readings were requested for. With <see cref="EndDate"/> it sets the reliability minimum,
@@ -1193,6 +1219,7 @@ public class ClinicalAssessmentRequest
     /// <summary>
     /// Diabetes population type for clinical target assessment; the person's target group when null
     /// </summary>
+    [EnumDataType(typeof(DiabetesPopulation))]
     public DiabetesPopulation? Population { get; set; }
 }
 

@@ -46,6 +46,9 @@ public enum DeviceSource
 /// <summary>One device snapshot's IOB and COB, as <see cref="DeviceReadings"/> chooses between them.</summary>
 /// <param name="Iob">The total IOB the device reported; for a pump, its bolus IOB when it reports no total.</param>
 /// <param name="Name">The source name a result reports, e.g. "Loop", "OpenAPS" or "Pump".</param>
+/// <param name="Device">The device that uploaded the snapshot.</param>
+/// <param name="Activity">The insulin activity the device reported with its IOB; null when it reported none.</param>
+/// <param name="ReadingMills">When the device computed the value; null when the snapshot does not say, and <paramref name="Mills"/> stands.</param>
 public readonly record struct DeviceReading(
     long Mills,
     DeviceSource Source,
@@ -54,8 +57,16 @@ public readonly record struct DeviceReading(
     double? BolusIob = null,
     double? BasalIob = null,
     string? Name = null,
-    string? Device = null)
+    string? Device = null,
+    long? ReadingMills = null,
+    double? Activity = null)
 {
+    /// <summary>The <see cref="Name"/> of a Loop snapshot.</summary>
+    public const string LoopName = "Loop";
+
+    /// <summary>The <see cref="Name"/> of an OpenAPS, AAPS or Trio snapshot.</summary>
+    public const string OpenApsName = "OpenAPS";
+
     public static DeviceReading FromAps(ApsIobCobPoint point) =>
         new(point.Timestamp.ToMills(), DeviceSource.Aps, point.Iob, point.Cob);
 
