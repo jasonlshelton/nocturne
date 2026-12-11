@@ -1,8 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { sourceFiles } from "../test-utils/source-files";
 import { TREE_SCAN_TIMEOUT_MS } from "../test-utils/tree-scan";
+import { directives, extractable } from "../test-utils/wuchale-extract";
 import ts from "typescript";
 
 /**
@@ -11,32 +13,11 @@ import ts from "typescript";
  * fails to compile under the dev transform and every page that imports it answers 500. Unit tests
  * never run that transform. Copy a module exports goes in a function body, built per call.
  *
- * A string counts when wuchale's default script heuristic would extract it: it has a letter, it
- * starts with an upper-case letter (or, for a template, with a placeholder followed by words), and
- * it is not all capitals. Strings inside a function and in type positions are not wrapped, nor is
- * a node behind a `@wc-ignore` comment or a file marked `@wc-ignore-file`.
+ * A string counts when {@link extractable} says wuchale would extract it.
+ * Strings inside a function and in type positions are not wrapped, nor is a
+ * node behind a `@wc-ignore` comment or a file marked `@wc-ignore-file`.
  */
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
-
-function svelteModules(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name === "generated" ? [] : svelteModules(path);
-    return /\.svelte\.(js|ts)$/.test(entry.name) && !/\.test\./.test(entry.name) ? [path] : [];
-  });
-}
-
-function extractable(text: string, startsWithPlaceholder: boolean): boolean {
-  if (!/\p{L}/u.test(text)) return false;
-  if (/^([A-Z]|\P{L})+$/u.test(text)) return false;
-  if (startsWithPlaceholder) return /\s\p{L}/u.test(text);
-  return !/[a-z]|\P{L}/u.test(text[0]);
-}
-
-function directives(node: ts.Node, file: ts.SourceFile): string[] {
-  const trivia = file.text.slice(node.getFullStart(), node.getStart(file));
-  return [...trivia.matchAll(/\/\/(.*)|\/\*([\s\S]*?)\*\//g)].map((match) => (match[1] ?? match[2]).trim());
-}
 
 function extractedStrings(node: ts.Node, file: ts.SourceFile): string[] {
   if (ts.isFunctionLike(node) || ts.isClassLike(node) || ts.isTypeNode(node)) return [];
@@ -87,7 +68,10 @@ describe("exported top-level copy in .svelte.{js,ts} modules", () => {
   it(
     "keeps every extracted string out of an exported top-level initializer",
     () => {
-      const modules = svelteModules(SRC);
+      const modules = sourceFiles(SRC, {
+        extensions: [".svelte.js", ".svelte.ts"],
+        skip: ["generated"],
+      }).filter((path) => !/\.test\./.test(basename(path)));
       expect(modules.some((path) => path.replaceAll("\\", "/").endsWith("lib/forms/submit-messages.svelte.ts"))).toBe(true);
 
       const found = modules.flatMap((path) =>
@@ -111,6 +95,7 @@ describe("exported top-level copy in .svelte.{js,ts} modules", () => {
       `export const MESSAGE = ok ? "Saved." : "Not saved.";`,
       `const MESSAGE = "Try again.";\nexport { MESSAGE };`,
       `const MESSAGE = "Try again.";\nexport { MESSAGE as RETRY };`,
+      `// @wc-ignore\nexport const A = "Try again.";\nexport const B = "Try again.";`,
     ]) {
       expect(offences(source), source).not.toEqual([]);
     }
@@ -125,6 +110,7 @@ describe("exported top-level copy in .svelte.{js,ts} modules", () => {
       `export const CODE = "OK";`,
       `export const MESSAGE = "";`,
       "export const MESSAGE = `${count}`;",
+      "export const MESSAGE = `${count}px`;",
       `const MESSAGE = "Try again.";`,
       `export const tone: Record<"Info", string> = { info: "text-muted" };`,
       `export class Copy { label = "Save"; }`,

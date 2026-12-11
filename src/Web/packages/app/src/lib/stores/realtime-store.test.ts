@@ -127,6 +127,8 @@ type TestStore = StoreInternals &
     | "initialize"
     | "inAppNotifications"
     | "removeNotification"
+    | "markNotificationsRead"
+    | "setShownInBell"
   >;
 
 /** Store instance with an empty socket URL, so nothing connects. */
@@ -1051,6 +1053,8 @@ describe("RealtimeStore optimistic notification removal", () => {
     title: id,
     createdAt: "2026-09-21T08:00:00Z",
     readAt,
+    shownInBell: true,
+    raisedOnDevice: false,
   });
 
   function emit(
@@ -1060,6 +1064,99 @@ describe("RealtimeStore optimistic notification removal", () => {
   ): void {
     store.websocketClient.eventHandlers[event]?.(n);
   }
+
+  it("applies a saved bell switch to every listed notification of its type, including one being removed", () => {
+    const store = makeStore();
+    store.inAppNotifications = [
+      { ...notification("a"), type: "tracker.alert" },
+      { ...notification("b"), type: "tracker.alert" },
+      { ...notification("c"), type: "membership.approved" },
+    ];
+    const removal = store.removeNotification("b");
+
+    store.setShownInBell("tracker.alert", false);
+    removal.restore();
+
+    expect(
+      Object.fromEntries(
+        store.inAppNotifications.map((n) => [n.id, n.shownInBell])
+      )
+    ).toEqual({
+      a: false,
+      b: false,
+      c: true,
+    });
+    store.destroy();
+  });
+
+  it("marks only the notifications the bell shows read, and restores them when that fails", () => {
+    const store = makeStore();
+    store.inAppNotifications = [
+      notification("shown"),
+      { ...notification("hidden"), shownInBell: false },
+    ];
+
+    const restore = store.markNotificationsRead((n) => n.shownInBell);
+
+    expect(
+      store.inAppNotifications.map((n) => [n.id, Boolean(n.readAt)])
+    ).toEqual([
+      ["shown", true],
+      ["hidden", false],
+    ]);
+    restore();
+    expect(store.inAppNotifications.map((n) => Boolean(n.readAt))).toEqual([
+      false,
+      false,
+    ]);
+    store.destroy();
+  });
+
+  it("takes the bell flag of an update sent after a switch is saved in another tab", () => {
+    const store = makeStore();
+    store.inAppNotifications = [notification("a"), notification("b")];
+
+    emit(store, "notificationUpdated", {
+      ...notification("a"),
+      shownInBell: false,
+    });
+
+    expect(
+      Object.fromEntries(
+        store.inAppNotifications.map((n) => [n.id, n.shownInBell])
+      )
+    ).toEqual({ a: false, b: true });
+    store.destroy();
+  });
+
+  it("drops a notification from the list when the archive arrives as the server serializes it", () => {
+    const store = makeStore();
+    store.inAppNotifications = [notification("a"), notification("b")];
+    const socket = new Map<string, (data: unknown) => void>();
+    const client = store.websocketClient as unknown as {
+      socket: {
+        on(event: string, handler: (data: unknown) => void): void;
+        disconnect(): void;
+      };
+      setupEventListeners(handshake: {
+        attempt: number;
+        ticketPresented: boolean;
+      }): void;
+    };
+    client.socket = {
+      on: (event, handler) => void socket.set(event, handler),
+      disconnect: () => {},
+    };
+    client.setupEventListeners({ attempt: 0, ticketPresented: true });
+
+    socket.get("notificationArchived")?.({
+      notification: notification("a"),
+      archiveReason: "Expired",
+    });
+
+    expect(store.inAppNotifications.map((n) => n.id)).toEqual(["b"]);
+    store.destroy();
+  });
 
   it("puts a removed notification back when restored", () => {
     const store = makeStore();

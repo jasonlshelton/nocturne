@@ -25,6 +25,8 @@ function notice(state: string, metadata: Record<string, unknown> = {}): InAppNot
     title,
     subtitle,
     createdAt: new Date().toISOString(),
+    shownInBell: true,
+    raisedOnDevice: false,
     metadata: {
       alertRuleId: RULE,
       channelType: "webhook",

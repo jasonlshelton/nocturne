@@ -73,4 +73,77 @@ public partial class StatisticsControllerTests
             .Value.Should().BeOfType<GlucoseAnalytics>().Subject;
         analytics.TimeInRange.Percentages.Target.Should().BeApproximately(100, 0.5);
     }
+
+    private async Task<GlucoseAnalytics> LastDayOfMultiPeriodFor(DiabetesPopulation group)
+    {
+        var now = DefaultNow.UtcDateTime;
+        SetupGlucose(Enumerable.Range(1, 288)
+            .Select(i => new SensorGlucose { Timestamp = now.AddMinutes(-5 * i), Mgdl = i % 2 == 0 ? 120 : 160 })
+            .ToList());
+        SetupEmptyTreatments();
+
+        var result = await ControllerForTargetGroup(group).GetMultiPeriodStatistics();
+
+        return result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<MultiPeriodStatistics>().Subject.LastDay!.Analytics!;
+    }
+
+    [Fact]
+    public async Task MultiPeriod_ForAPersonOnAPregnancyGroup_JudgesTimeInRangeAgainstThatGroupsBand()
+    {
+        var analytics = await LastDayOfMultiPeriodFor(DiabetesPopulation.PregnancyType1);
+
+        analytics.TimeInRange.Thresholds!.TargetTop.Should().Be(140);
+        analytics.TimeInRange.Percentages.Target.Should().BeApproximately(50, 0.5);
+    }
+
+    [Fact]
+    public async Task MultiPeriod_ForAPersonOnTheDefaultGroup_JudgesBy70To180()
+    {
+        var analytics = await LastDayOfMultiPeriodFor(TargetGroups.Default);
+
+        analytics.TimeInRange.Thresholds!.TargetTop.Should().Be(180);
+        analytics.TimeInRange.Percentages.Target.Should().BeApproximately(100, 0.5);
+    }
+
+    [Fact]
+    public async Task TimeInRange_JudgesByThePersonsTargetGroup()
+    {
+        var request = new TimeInRangeRequest { Entries = HalfAbovePregnancyRange() };
+
+        var result = await ControllerForTargetGroup(DiabetesPopulation.PregnancyType1).CalculateTimeInRange(request);
+
+        var metrics = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<TimeInRangeMetrics>().Subject;
+        metrics.Thresholds!.TargetTop.Should().Be(140);
+        metrics.Percentages.Target.Should().BeApproximately(50, 0.5);
+    }
+
+    [Fact]
+    public async Task TimeInRange_JudgesTheDefaultGroupByTheStandardRange()
+    {
+        var request = new TimeInRangeRequest { Entries = HalfAbovePregnancyRange() };
+
+        var result = await ControllerForTargetGroup(TargetGroups.Default).CalculateTimeInRange(request);
+
+        var metrics = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<TimeInRangeMetrics>().Subject;
+        metrics.Thresholds!.TargetTop.Should().Be(180);
+        metrics.Percentages.Target.Should().BeApproximately(100, 0.5);
+    }
+
+    [Fact]
+    public async Task TimeInRange_IgnoresThresholdsInTheBody()
+    {
+        var request = Deserialise<TimeInRangeRequest>(
+            "{\"thresholds\":{\"low\":40,\"targetBottom\":40,\"targetTop\":400,\"high\":400}}");
+        request.Entries = HalfAbovePregnancyRange();
+
+        var result = await ControllerForTargetGroup(DiabetesPopulation.PregnancyType1).CalculateTimeInRange(request);
+
+        var metrics = result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<TimeInRangeMetrics>().Subject;
+        metrics.Thresholds!.TargetTop.Should().Be(140);
+        metrics.Percentages.Target.Should().BeApproximately(50, 0.5);
+    }
 }

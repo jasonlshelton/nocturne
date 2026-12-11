@@ -1,5 +1,8 @@
 <script lang="ts">
-  import type { AlertRuleResponse } from "@nocturne/api-client";
+  import type {
+    AlertRuleResponse,
+    AlertRuleSettingOptionsResponse,
+  } from "@nocturne/api-client";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
@@ -14,7 +17,7 @@
   import Hourglass from "@lucide/svelte/icons/hourglass";
   import { storedConditionIssuesMessage } from "./conditionIssues.svelte";
   import { holdFactLines, holdSinceText } from "./holdText.svelte";
-  import { reviewReasonMessage } from "./reviewReason";
+  import { reviewReasonMessage } from "./reviewReason.svelte";
   import {
     summarizeCondition,
     type SummarizeContext,
@@ -22,7 +25,7 @@
   import { severity } from "./severity";
   import { severityLabel } from "./severityLabel.svelte";
   import { nodeFromApi } from "./types";
-  import { endsLowCover, lastLowCoverMessage } from "./lastLowCover";
+  import { endsLowCover, lastLowCoverMessage } from "./lastLowCover.svelte";
   import { conditionLabel } from "./conditionLabel.svelte";
   import { findChannelMeta } from "./channelMeta";
   import { channelLabel } from "./channelText.svelte";
@@ -41,6 +44,11 @@
     onTestFire: () => void;
     /** Lookup map for `alert_state` references in the rule chip. */
     resolveAlertName?: (id: string) => string | undefined;
+    /**
+     * The limits the engine holds a repeat to; they name the limit in a stored
+     * repeat issue.
+     */
+    options?: AlertRuleSettingOptionsResponse;
   }
 
   let {
@@ -54,6 +62,7 @@
     onDelete,
     onTestFire,
     resolveAlertName,
+    options,
   }: Props = $props();
 
   // Reconstruct the editor-side ConditionNode from the API's flat
@@ -90,7 +99,7 @@
   let attention = $derived(
     [
       reviewReasonMessage(rule.reviewReason),
-      storedConditionIssuesMessage(rule.conditionIssues),
+      storedConditionIssuesMessage(rule.conditionIssues, options),
     ]
       .filter((m): m is string => m !== null)
       .join(" ")
@@ -211,7 +220,7 @@
         onConfirm={onToggleEnabled}
       >
         {#snippet description()}
-          {lastLowCoverMessage}
+          {lastLowCoverMessage()}
         {/snippet}
       </ConfirmDialog>
     {/if}
@@ -268,7 +277,7 @@
             {/snippet}
             {#snippet description()}
               {#if endsLowCover(rule)}
-                {lastLowCoverMessage}
+                {lastLowCoverMessage()}
               {/if}
               This rule will stop firing immediately. Existing alert history
               is preserved. This action cannot be undone.

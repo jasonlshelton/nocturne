@@ -11,6 +11,7 @@
   import { markAllAsRead } from "#lib/api/generated/notifications.generated.remote.js";
   import CheckCheck from "@lucide/svelte/icons/check-check";
   import { NotificationUrgency } from "@nocturne/api-client";
+  import { urgencyRank } from "#lib/utils/notification-urgency.js";
   import { EmptyState } from "#lib/components/shared/index.js";
   import NotificationItem from "./NotificationItem.svelte";
   import NotificationDialogs from "./NotificationDialogs.svelte";
@@ -25,28 +26,35 @@
 
   // State
   let isOpen = $state(false);
-  const sortedNotifications = $derived(sortNotifications(realtimeStore?.inAppNotifications ?? []));
+  const inBell = $derived(
+    (realtimeStore?.inAppNotifications ?? []).filter((n) => n.shownInBell)
+  );
+  const sortedNotifications = $derived(sortNotifications(inBell));
   const actions = createNotificationActions(() => (isOpen = false));
 
   // Total active notifications drive the list / empty state; unread ones drive the
   // bell badge so the count clears when everything is marked read.
-  const totalCount = $derived((realtimeStore?.inAppNotifications ?? []).length);
-  const unread = $derived(
-    (realtimeStore?.inAppNotifications ?? []).filter((n) => !n.readAt)
+  const totalCount = $derived(inBell.length);
+  const hiddenCount = $derived(
+    (realtimeStore?.inAppNotifications.length ?? 0) - totalCount
   );
+  const unread = $derived(inBell.filter((n) => !n.readAt));
   const unreadCount = $derived(unread.length);
 
   // Badge color reflects the highest urgency among unread notifications
+  const highestUnread = $derived(
+    Math.max(-1, ...unread.map((n) => urgencyRank(n.urgency)))
+  );
   const badgeVariant = $derived<"destructive" | "warning" | "secondary">(
-    unread.some((n) => n.urgency === NotificationUrgency.Urgent)
+    highestUnread >= urgencyRank(NotificationUrgency.Urgent)
       ? "destructive"
-      : unread.some((n) => n.urgency === NotificationUrgency.Hazard)
+      : highestUnread >= urgencyRank(NotificationUrgency.Hazard)
         ? "warning"
         : "secondary"
   );
 
   async function handleMarkAllRead() {
-    const restore = realtimeStore?.markNotificationsRead();
+    const restore = realtimeStore?.markNotificationsRead((n) => n.shownInBell);
     try {
       await markAllAsRead();
     } catch (err) {
@@ -97,14 +105,12 @@
               Mark all read
             </Button>
           {/if}
-          {#if sortedNotifications.length > 0}
-            <a
-              href={resolve("notifications")}
-              class="text-xs text-muted-foreground hover:underline"
-            >
-              Manage
-            </a>
-          {/if}
+          <a
+            href={resolve("/(authenticated)/settings/notifications")}
+            class="text-xs text-muted-foreground hover:underline"
+          >
+            Manage
+          </a>
         </div>
       </div>
 
@@ -114,7 +120,12 @@
         <EmptyState
           art="chat-bubble"
           size="compact"
-          title="No active notifications"
+          title={hiddenCount > 0
+            ? "No notifications in the bell"
+            : "No active notifications"}
+          body={hiddenCount > 0
+            ? "Notifications you hid from the bell are on the notifications page."
+            : undefined}
         >
           {#snippet action()}
             <a

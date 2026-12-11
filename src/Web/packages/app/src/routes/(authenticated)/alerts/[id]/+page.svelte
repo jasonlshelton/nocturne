@@ -14,8 +14,14 @@
   } from "#lib/api/generated/alertRules.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { toast } from "svelte-sonner";
-  import { conditionIssuesMessage } from "#lib/components/alerts/conditionIssues.svelte.js";
-  import { holdFactLines, holdSinceText } from "#lib/components/alerts/holdText.svelte.js";
+  import {
+    conditionIssuesMessage,
+    renotifyIntervalRefusal,
+  } from "#lib/components/alerts/conditionIssues.svelte.js";
+  import {
+    holdFactLines,
+    holdSinceText,
+  } from "#lib/components/alerts/holdText.svelte.js";
   import Hourglass from "@lucide/svelte/icons/hourglass";
   import { getAlertHistory } from "#lib/api/generated/alerts.generated.remote.js";
   import { z } from "zod";
@@ -64,7 +70,10 @@
   import OpenOnlyWarning from "#lib/components/alerts/OpenOnlyWarning.svelte";
   import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
   import { severity } from "#lib/components/alerts/severity.js";
-  import { endsLowCover, lastLowCoverMessage } from "#lib/components/alerts/lastLowCover.js";
+  import {
+    endsLowCover,
+    lastLowCoverMessage,
+  } from "#lib/components/alerts/lastLowCover.svelte.js";
   import {
     severityDescription,
     severityLabel,
@@ -106,7 +115,20 @@
   const settingOptionsQuery = getSettingOptions();
   const ruleQuery = $derived(getRule(ruleId));
 
-  const historyQuery = $derived(getAlertHistory({ page: 1, pageSize: 25, alertRuleId: ruleId }));
+  let refusedInterval = $state<{
+    minutes: number | undefined;
+    sentence: string;
+  } | null>(null);
+  const intervalRefusal = $derived(
+    refusedInterval !== null &&
+      refusedInterval.minutes === editor.renotify?.intervalMinutes
+      ? refusedInterval.sentence
+      : undefined
+  );
+
+  const historyQuery = $derived(
+    getAlertHistory({ page: 1, pageSize: 25, alertRuleId: ruleId })
+  );
 
   const otherRules = $derived((rulesQuery.current ?? []).filter((r) => r.id !== ruleId));
   const availableRules = $derived<{ id: string; name: string }[]>(otherRules.map((r) => ({ id: r.id ?? "", name: r.name ?? "(unnamed)" })));
@@ -140,6 +162,8 @@
       savedBody = buildBody(editor);
       savedEnabled = editor.isEnabled;
       seededId = ruleId;
+      refusedInterval = null;
+      error = null;
     });
   });
 
@@ -159,13 +183,14 @@
     const issue =
       validateChannels(editor.channels) ??
       freshnessIssue(editor, settingOptionsQuery.current) ??
-      renotifyIssue(editor);
+      renotifyIssue(editor, settingOptionsQuery.current);
     if (issue) {
       error = issue;
       return;
     }
     saving = true;
     error = null;
+    refusedInterval = null;
     try {
       await updateRule({ id: ruleId, request: buildBody(editor) });
       markFreshnessSaved(editor);
@@ -174,8 +199,17 @@
       savedEnabled = editor.isEnabled;
       toast.success("Alert saved");
     } catch (e) {
-      const described = describeSubmitError(e, "Failed to save the alert rule. Try again.");
-      error = conditionIssuesMessage(e) ?? described;
+      const described = describeSubmitError(
+        e,
+        "Failed to save the alert rule. Try again."
+      );
+      error =
+        conditionIssuesMessage(e, settingOptionsQuery.current) ?? described;
+      const sentence = renotifyIntervalRefusal(e, settingOptionsQuery.current);
+      refusedInterval =
+        sentence === null
+          ? null
+          : { minutes: editor.renotify?.intervalMinutes, sentence };
     } finally {
       saving = false;
     }
@@ -523,7 +557,12 @@
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <RepeatSection bind:renotify={editor.renotify} bind:channels={editor.channels} />
+            <RepeatSection
+              bind:renotify={editor.renotify}
+              bind:channels={editor.channels}
+              options={settingOptionsQuery.current}
+              {intervalRefusal}
+            />
           </CardContent>
         </Card>
 
@@ -779,7 +818,7 @@
   onConfirm={save}
 >
   {#snippet description()}
-    {lastLowCoverMessage}
+    {lastLowCoverMessage()}
   {/snippet}
 </ConfirmDialog>
 
@@ -792,7 +831,7 @@
 >
   {#snippet description()}
     {#if lastLowCover}
-      {lastLowCoverMessage}
+      {lastLowCoverMessage()}
     {/if}
     This rule will stop firing immediately. Existing alert history is preserved. This action
     cannot be undone.

@@ -1039,7 +1039,9 @@ export class RealtimeStore {
   /** Optimistically marks the notifications `match` accepts read, ahead of the server's
    *  notificationUpdated broadcast. The returned function undoes it for each one no
    *  broadcast has replaced since. */
-  markNotificationsRead(match?: (notification: InAppNotificationDto) => boolean): () => void {
+  markNotificationsRead(
+    match: (notification: InAppNotificationDto) => boolean
+  ): () => void {
     const before = this.inAppNotifications;
     const marked = markedRead(before, match);
     const changed = marked.flatMap((n, i) => (n === before[i] ? [] : [[n, before[i]] as const]));
@@ -1049,6 +1051,22 @@ export class RealtimeStore {
         (n) => changed.find(([optimistic]) => optimistic === n)?.[1] ?? n
       );
     };
+  }
+
+  /**
+   * Applies a saved bell switch to the listed notifications of `type`. The API
+   * has refused the switch for a type that always shows, so it only reaches a
+   * type the member can turn off.
+   */
+  setShownInBell(type: string, shownInBell: boolean): void {
+    const apply = (n: InAppNotificationDto) =>
+      n.type === type && n.shownInBell !== shownInBell
+        ? { ...n, shownInBell }
+        : n;
+    this.inAppNotifications = this.inAppNotifications.map(apply);
+    for (const [id, pending] of Object.entries(this.pendingRemovals)) {
+      this.pendingRemovals[id] = apply(pending);
+    }
   }
 
   /** Optimistically takes a notification off the list, ahead of the server's

@@ -113,7 +113,26 @@ export function parseStatus(data: unknown): StatusEvent {
 /** Dates stay ISO strings here, as they do on the REST path (the generated
  *  client parses with no reviver). */
 export function parseNotification(data: unknown): InAppNotificationDto | null {
-  return isRecord(data) && typeof data.id === "string" ? data : null;
+  if (
+    !isRecord(data) ||
+    typeof data.id !== "string" ||
+    typeof data.shownInBell !== "boolean" ||
+    typeof data.raisedOnDevice !== "boolean"
+  )
+    return null;
+  return {
+    ...data,
+    id: data.id,
+    shownInBell: data.shownInBell,
+    raisedOnDevice: data.raisedOnDevice,
+  };
+}
+
+/** The archive broadcast wraps the notification with the reason it was archived. */
+export function parseArchivedNotification(
+  data: unknown
+): InAppNotificationDto | null {
+  return parseNotification(fieldsOf(data).notification);
 }
 
 /** A tracker event needs both a known action and an identifiable instance, since
