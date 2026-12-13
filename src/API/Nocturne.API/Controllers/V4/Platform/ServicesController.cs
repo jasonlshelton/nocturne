@@ -2,20 +2,21 @@ using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
-using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
-using Nocturne.API.Controllers.V4.Base;
-using Nocturne.API.RateLimiting;
 using Nocturne.API.Authorization;
+using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Models;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
+using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Platform;
 
@@ -212,7 +213,8 @@ public class ServicesController : ControllerBase
             return Problem(detail: $"Connector not found: {id}", statusCode: 404, title: "Not Found");
         }
 
-        if (!ConnectorConfigurationService.AdoptsSecret(id))
+        capabilities.AdoptsSecret = ConnectorConfigurationService.AdoptsSecret(id);
+        if (!capabilities.AdoptsSecret)
             return Ok(capabilities);
 
         var ceiling = HttpContext.CallerGrantCeiling() ?? GrantCeiling.Nothing;
@@ -672,7 +674,7 @@ public class ServicesController : ControllerBase
                 HasEntries = entryTimestamp.HasValue,
                 HasTreatments = treatmentTimestamp.HasValue,
                 State = connectorStatus?.State ?? "Unknown",
-                StateMessage = connectorStatus?.StateMessage,
+                StateReason = connectorStatus?.StateReason,
                 IsHealthy = connectorStatus?.IsHealthy ?? false,
                 QueriedAt = DateTime.UtcNow,
             }
@@ -812,9 +814,9 @@ public class ConnectorSyncStatus
     public string State { get; set; } = "Unknown";
 
     /// <summary>
-    /// Optional message describing the current state
+    /// Why the connector's last sync failed, when it did
     /// </summary>
-    public string? StateMessage { get; set; }
+    public ConnectorSyncReason? StateReason { get; set; }
 
     /// <summary>
     /// Whether the connector is healthy

@@ -39,6 +39,7 @@ vi.mock("$app/navigation", async (importOriginal) => ({
   goto: vi.fn(),
 }));
 
+import { TAKEOVER_SESSION_KEY } from "#lib/takeovers/takeover-queue.svelte.js";
 import Harness from "./SidebarNotificationsHarness.test.svelte";
 
 const changeSite: InAppNotificationDto = {
@@ -88,13 +89,9 @@ describe("SidebarNotifications", () => {
 
     await page.getByRole("button", { name: "Notifications" }).click();
 
+    await expect.element(page.getByText("No active notifications")).toBeVisible();
     await expect
-      .element(page.getByText("No active notifications"))
-      .toBeVisible();
-    await expect
-      .element(
-        page.getByRole("link", { name: "View notifications", exact: true })
-      )
+      .element(page.getByRole("link", { name: "View notifications", exact: true }))
       .toHaveAttribute("href", "/notifications");
     await expect
       .element(page.getByRole("link", { name: "Manage", exact: true }))
@@ -137,7 +134,10 @@ describe("SidebarNotifications", () => {
             id: "ts1",
             type,
             urgency: NotificationUrgency.Info,
-            title: type === InAppNotificationType.TeamStaffWaiting ? NotificationLabel.TeamStaffWaiting : NotificationLabel.TeamStaffJoined,
+            title:
+              type === InAppNotificationType.TeamStaffWaiting
+                ? NotificationLabel.TeamStaffWaiting
+                : NotificationLabel.TeamStaffJoined,
             createdAt: new Date().toISOString(),
             shownInBell: true,
             raisedOnDevice: false,
@@ -155,7 +155,7 @@ describe("SidebarNotifications", () => {
 
       await expect.poll(() => server.read).toEqual(["ts1"]);
       expect(server.executed).toEqual([]);
-    },
+    }
   );
 
   it("lists what to enter again after an instance key change and opens the alerts", async () => {
@@ -212,7 +212,9 @@ describe("SidebarNotifications", () => {
           shownInBell: true,
           raisedOnDevice: false,
           metadata: { PlatformSettings: ["discord", "resend"] },
-          actions: [{ actionId: "open_platform_settings", label: NotificationLabel.OpenPlatformSettings }],
+          actions: [
+            { actionId: "open_platform_settings", label: NotificationLabel.OpenPlatformSettings },
+          ],
         },
       ],
     });
@@ -220,7 +222,9 @@ describe("SidebarNotifications", () => {
     await page.getByRole("button", { name: "Notifications" }).click();
 
     await expect
-      .element(page.getByText("Nocturne cannot read the saved credentials for Discord and Resend (email)."))
+      .element(
+        page.getByText("Nocturne cannot read the saved credentials for Discord and Resend (email).")
+      )
       .toBeVisible();
     await page.getByRole("button", { name: "Open platform settings", exact: true }).click();
 
@@ -299,7 +303,10 @@ describe("SidebarNotifications", () => {
 
     answer.reject({
       status: 403,
-      body: { message: "This operation requires the 'treatments.readwrite' scope.", code: "missing_scope" },
+      body: {
+        message: "This operation requires the 'treatments.readwrite' scope.",
+        code: "missing_scope",
+      },
     });
 
     await expect.element(page.getByText("Change site")).toBeVisible();
@@ -356,20 +363,12 @@ describe("SidebarNotifications", () => {
     await bell.click();
 
     await expect
-      .element(
-        page.getByText(
-          "Notifications you hid from the bell are on the notifications page."
-        )
-      )
+      .element(page.getByText("Notifications you hid from the bell are on the notifications page."))
       .toBeVisible();
-    expect(page.getByText("No active notifications").elements()).toHaveLength(
-      0
-    );
+    expect(page.getByText("No active notifications").elements()).toHaveLength(0);
     expect(page.getByText("Change site").elements()).toHaveLength(0);
     await expect
-      .element(
-        page.getByRole("link", { name: "View notifications", exact: true })
-      )
+      .element(page.getByRole("link", { name: "View notifications", exact: true }))
       .toHaveAttribute("href", "/notifications");
     await expect
       .element(page.getByRole("link", { name: "Manage", exact: true }))
@@ -378,14 +377,9 @@ describe("SidebarNotifications", () => {
 
   it("marks the notifications the bell shows read at once, leaves the hidden ones unread, and restores the badge when that fails", async () => {
     const answer = pending();
-    let store!: Parameters<
-      NonNullable<ComponentProps<typeof Harness>["observe"]>
-    >[0];
+    let store!: Parameters<NonNullable<ComponentProps<typeof Harness>["observe"]>>[0];
     render(Harness, {
-      notifications: [
-        changeSite,
-        { ...changeSite, id: "hidden", shownInBell: false },
-      ],
+      notifications: [changeSite, { ...changeSite, id: "hidden", shownInBell: false }],
       observe: (s) => (store = s),
     });
 
@@ -394,9 +388,7 @@ describe("SidebarNotifications", () => {
     await bell.click();
     await page.getByRole("button", { name: "Mark all read" }).click();
 
-    expect(
-      store.inAppNotifications.map((n) => [n.id, Boolean(n.readAt)])
-    ).toEqual([
+    expect(store.inAppNotifications.map((n) => [n.id, Boolean(n.readAt)])).toEqual([
       ["n2", true],
       ["hidden", false],
     ]);
@@ -410,36 +402,50 @@ describe("SidebarNotifications", () => {
     await expect.element(bell.getByText("1")).toBeVisible();
   });
 
+  it("lists a deferred announcement under To see, counts it on the badge, and opens or dismisses it there", async () => {
+    sessionStorage.setItem(TAKEOVER_SESSION_KEY, "coach");
+    onTestFinished(() => sessionStorage.clear());
+    const open = vi.fn();
+    const dismiss = vi.fn();
+    render(Harness, { notifications: [changeSite], waiting: { open, dismiss } });
+
+    const bell = page.getByRole("button", { name: "Notifications" });
+    await expect.element(bell).toHaveTextContent("2");
+    await bell.click();
+    const toSee = page.getByRole("region", { name: "To see" });
+    await expect.element(toSee.getByText("Your year in review is ready")).toBeVisible();
+    await expect.element(page.getByText("Change site")).toBeVisible();
+
+    await toSee.getByRole("button", { name: "Open" }).click();
+    expect(open).toHaveBeenCalledOnce();
+
+    await bell.click();
+    await toSee.getByRole("button", { name: "Dismiss" }).click();
+    expect(dismiss).toHaveBeenCalledOnce();
+    await expect.element(toSee).not.toBeInTheDocument();
+    await expect.element(bell).toHaveTextContent("1");
+  });
+
   it.each([
     [[NotificationUrgency.Info, NotificationUrgency.Warn], "bg-severity-warn"],
+    [[NotificationUrgency.Warn, NotificationUrgency.Hazard], "bg-severity-hazard"],
     [
-      [NotificationUrgency.Warn, NotificationUrgency.Hazard],
-      "bg-severity-hazard",
-    ],
-    [
-      [
-        NotificationUrgency.Hazard,
-        NotificationUrgency.Urgent,
-        NotificationUrgency.Info,
-      ],
+      [NotificationUrgency.Hazard, NotificationUrgency.Urgent, NotificationUrgency.Info],
       "bg-severity-urgent",
     ],
-  ])(
-    "colours the badge by the highest unread urgency %j",
-    async (levels, colour) => {
-      render(Harness, {
-        notifications: levels.map((urgency, n) => ({
-          ...changeSite,
-          id: `u${n}`,
-          urgency,
-        })),
-      });
+  ])("colours the badge by the highest unread urgency %j", async (levels, colour) => {
+    render(Harness, {
+      notifications: levels.map((urgency, n) => ({
+        ...changeSite,
+        id: `u${n}`,
+        urgency,
+      })),
+    });
 
-      const badge = page
-        .getByRole("button", { name: "Notifications" })
-        .getByText(String(levels.length));
-      await expect.element(badge).toBeVisible();
-      expect(badge.element().className).toContain(colour);
-    }
-  );
+    const badge = page
+      .getByRole("button", { name: "Notifications" })
+      .getByText(String(levels.length));
+    await expect.element(badge).toBeVisible();
+    expect(badge.element().className).toContain(colour);
+  });
 });

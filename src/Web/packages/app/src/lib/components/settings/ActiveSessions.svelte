@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createMessageTimer } from "#lib/hooks/message-timer.svelte.js";
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -13,11 +14,7 @@
   import LogOut from "@lucide/svelte/icons/log-out";
   import { EmptyState } from "#lib/components/shared/index.js";
   import { formatMediumDateTime } from "#lib/utils/formatting.js";
-  import {
-    list,
-    revoke,
-    revokeOthers,
-  } from "#lib/api/generated/sessions.generated.remote.js";
+  import { list, revoke, revokeOthers } from "#lib/api/generated/sessions.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { plural } from "#lib/utils/plural.js";
 
@@ -33,9 +30,7 @@
   // Remote queries
   const sessionsQuery = list();
   const sessions = $derived<SessionInfo[]>(sessionsQuery.current ?? []);
-  const otherSessionCount = $derived(
-    sessions.filter((s) => !s.isCurrent).length,
-  );
+  const otherSessionCount = $derived(sessions.filter((s) => !s.isCurrent).length);
 
   // Loading/error states
   let logoutForm = $state<HTMLFormElement | undefined>(undefined);
@@ -44,13 +39,10 @@
   let errorMessage = $state<string | null>(null);
   let successMessage = $state<string | null>(null);
 
-  /** Clear messages after a delay */
-  function clearMessages() {
-    setTimeout(() => {
-      successMessage = null;
-      errorMessage = null;
-    }, 3000);
-  }
+  const messageTimer = createMessageTimer(3000, () => {
+    successMessage = null;
+    errorMessage = null;
+  });
 
   const MOBILE_DEVICES = ["iphone", "ipad", "android", "phone", "mobile"];
 
@@ -73,13 +65,10 @@
         return;
       }
       successMessage = "Session signed out.";
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
-      errorMessage = describeSubmitError(
-        err,
-        "Failed to sign out the session. Try again."
-      );
-      clearMessages();
+      errorMessage = describeSubmitError(err, "Failed to sign out the session. Try again.");
+      messageTimer.restart();
     } finally {
       isRevoking = null;
     }
@@ -92,13 +81,10 @@
     try {
       await revokeOthers();
       successMessage = "All other sessions signed out.";
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
-      errorMessage = describeSubmitError(
-        err,
-        "Failed to sign out other sessions. Try again."
-      );
-      clearMessages();
+      errorMessage = describeSubmitError(err, "Failed to sign out other sessions. Try again.");
+      messageTimer.restart();
     } finally {
       isRevokingOthers = false;
     }
@@ -113,9 +99,7 @@
   <div class="flex flex-wrap items-start justify-between gap-3">
     <div class="space-y-1">
       <h2 class="text-lg font-semibold tracking-tight">Sessions</h2>
-      <p class="text-sm text-muted-foreground">
-        Devices currently signed in to your account
-      </p>
+      <p class="text-sm text-muted-foreground">Devices currently signed in to your account</p>
     </div>
     {#if otherSessionCount > 0}
       <ConfirmDialog
@@ -141,12 +125,9 @@
           </Button>
         {/snippet}
         {#snippet description()}
-          {plural(otherSessionCount, [
-            "Sign out # other session?",
-            "Sign out # other sessions?",
-          ])}
-          This device stays signed in. The other devices will need to sign in again,
-          and Nocturne stops trusting them.
+          {plural(otherSessionCount, ["Sign out # other session?", "Sign out # other sessions?"])}
+          This device stays signed in. The other devices will need to sign in again, and Nocturne stops
+          trusting them.
         {/snippet}
       </ConfirmDialog>
     {/if}
@@ -188,15 +169,11 @@
                     {session.deviceDescription ?? "Unknown device"}
                   </span>
                   {#if session.isCurrent}
-                    <Badge variant="secondary" class="shrink-0">
-                      This device
-                    </Badge>
+                    <Badge variant="secondary" class="shrink-0">This device</Badge>
                   {/if}
                 </Card.Title>
                 <Card.Description>
-                  <span
-                    class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
-                  >
+                  <span class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                     <span class="flex items-center gap-1.5">
                       <Clock class="h-3 w-3" />
                       Last active {formatMediumDateTime(session.lastActiveAt)}
@@ -209,12 +186,9 @@
               </div>
             </div>
             <ConfirmDialog
-              title={session.isCurrent
-                ? "Sign out this device"
-                : "Sign out session"}
+              title={session.isCurrent ? "Sign out this device" : "Sign out session"}
               confirmLabel="Sign out"
-              onConfirm={() =>
-                handleRevoke(session.sessionId!, session.isCurrent ?? false)}
+              onConfirm={() => handleRevoke(session.sessionId!, session.isCurrent ?? false)}
             >
               {#snippet trigger(props)}
                 <Button
@@ -235,11 +209,10 @@
               {/snippet}
               {#snippet description()}
                 {#if session.isCurrent}
-                  This is the session you are using now. Signing it out
-                  logs you out here.
+                  This is the session you are using now. Signing it out logs you out here.
                 {:else}
-                  Sign out {session.deviceDescription ?? "this device"}?
-                  It will need to sign in again.
+                  Sign out {session.deviceDescription ?? "this device"}? It will need to sign in
+                  again.
                 {/if}
               {/snippet}
             </ConfirmDialog>

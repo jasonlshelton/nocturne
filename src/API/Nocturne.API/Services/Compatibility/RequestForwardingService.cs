@@ -3,11 +3,14 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
+using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
 using Nocturne.API.Models.Compatibility;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
+using Nocturne.Core.Contracts.Multitenancy;
+using Polly;
 
 namespace Nocturne.API.Services.Compatibility;
 
@@ -27,6 +30,16 @@ public interface IRequestForwardingService
     Task<TargetResponse?> ForwardToNightscoutAsync(
         ClonedRequest request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Forwards a manual test request to <paramref name="address"/> on the client that never retries.
+    /// The circuit breaker and the configured <c>api-secret</c> belong to the configured Nightscout
+    /// and are not used. A refused request has <see cref="TargetResponse.Refused"/> set.
+    /// </summary>
+    Task<TargetResponse> ForwardManualTestAsync(
+        NightscoutAddress address,
+        ClonedRequest request,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -36,13 +49,15 @@ public interface IRequestForwardingService
 /// <remarks>
 /// <para>
 /// Nightscout API authentication is added via the SHA-1 hash of the <c>api-secret</c>
-/// configuration value (matching the original Nightscout authentication scheme). The header
-/// is only injected when not already present in the incoming request so callers can override it.
+/// configuration value (matching the original Nightscout authentication scheme), only when the
+/// incoming request carries no <c>api-secret</c> of its own: Nightscout reads one value, so the
+/// caller's goes alone. An empty <c>api-secret</c> counts as none and is not forwarded.
 /// </para>
 /// <para>
 /// The <c>NightscoutCircuitBreaker</c> is consulted before each request; when open, the method
 /// returns <see langword="null"/> immediately. Successful responses call
-/// <c>RecordSuccess()</c> and exceptions call <c>RecordFailure()</c> to update breaker state.
+/// <c>RecordSuccess()</c> and exceptions call <c>RecordFailure()</c> to update breaker state, which
+/// is kept for the request's tenant and for proxy traffic only.
 /// </para>
 /// <para>
 /// Error messages are filtered through <see cref="Configuration.CompatibilityProxyConfiguration"/>
@@ -53,10 +68,13 @@ public interface IRequestForwardingService
 /// <seealso cref="IRequestForwardingService"/>
 public class RequestForwardingService : IRequestForwardingService
 {
+    private const string ApiSecretHeader = "api-secret";
+
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IOptions<CompatibilityProxyConfiguration> _configuration;
     private readonly NightscoutConnectorConfiguration _nightscoutConfig;
     private readonly NightscoutCircuitBreaker _circuitBreaker;
+    private readonly ITenantAccessor _tenant;
     private readonly ICorrelationService _correlationService;
     private readonly CredentialPathRedactor _pathRedactor;
     private readonly ILogger<RequestForwardingService> _logger;
@@ -69,6 +87,7 @@ public class RequestForwardingService : IRequestForwardingService
         IOptions<CompatibilityProxyConfiguration> configuration,
         NightscoutConnectorConfiguration nightscoutConfig,
         NightscoutCircuitBreaker circuitBreaker,
+        ITenantAccessor tenant,
         ICorrelationService correlationService,
         CredentialPathRedactor pathRedactor,
         ILogger<RequestForwardingService> logger)
@@ -77,6 +96,7 @@ public class RequestForwardingService : IRequestForwardingService
         _configuration = configuration;
         _nightscoutConfig = nightscoutConfig;
         _circuitBreaker = circuitBreaker;
+        _tenant = tenant;
         _correlationService = correlationService;
         _pathRedactor = pathRedactor;
         _logger = logger;
@@ -87,12 +107,7 @@ public class RequestForwardingService : IRequestForwardingService
         ClonedRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (_pathRedactor.CarriesCredentialRoute(request.Path))
-        {
-            return new TargetResponse { Target = "Nightscout", ErrorMessage = CredentialPathRedactor.CredentialRouteMessage };
-        }
-
-        if (_circuitBreaker.IsOpen)
+        if (_circuitBreaker.IsOpen(_tenant.TenantId, NightscoutBreakerTraffic.CompatibilityProxy))
         {
             _logger.LogWarning(
                 "Circuit breaker is open, skipping Nightscout forwarding for {Method} {Path}",
@@ -101,62 +116,96 @@ public class RequestForwardingService : IRequestForwardingService
             return null;
         }
 
+        var nightscoutUrl = _nightscoutConfig.Url;
+        if (string.IsNullOrEmpty(nightscoutUrl))
+        {
+            _logger.LogWarning(
+                "Nightscout URL not configured [CorrelationId: {CorrelationId}]",
+                _correlationService.GetCurrentCorrelationId());
+            return new TargetResponse { Target = "Nightscout", ErrorMessage = "Nightscout URL not configured" };
+        }
+
+        if (!NightscoutAddress.TryResolve(nightscoutUrl, out var address))
+        {
+            return new TargetResponse
+            {
+                Target = "Nightscout",
+                ErrorMessage = NightscoutAddress.InvalidUrlMessage,
+                StatusCode = 500,
+            };
+        }
+
+        return await SendAsync(address, request, configured: true, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<TargetResponse> ForwardManualTestAsync(
+        NightscoutAddress address,
+        ClonedRequest request,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(address, request, configured: false, cancellationToken);
+
+    private async Task<TargetResponse> SendAsync(
+        NightscoutAddress address,
+        ClonedRequest request,
+        bool configured,
+        CancellationToken cancellationToken)
+    {
+        if (_pathRedactor.CarriesCredentialRoute(request.Path))
+        {
+            return new TargetResponse
+            {
+                Target = "Nightscout",
+                ErrorMessage = CredentialPathRedactor.CredentialRouteMessage,
+                Refused = true,
+            };
+        }
+
         var correlationId = _correlationService.GetCurrentCorrelationId();
         var stopwatch = Stopwatch.StartNew();
         var response = new TargetResponse { Target = "Nightscout" };
+        var timeout = TimeSpan.Zero;
 
         try
         {
-            var nightscoutUrl = _nightscoutConfig.Url;
-            if (string.IsNullOrEmpty(nightscoutUrl))
-            {
-                _logger.LogWarning(
-                    "Nightscout URL not configured [CorrelationId: {CorrelationId}]",
-                    correlationId);
-                response.ErrorMessage = "Nightscout URL not configured";
-                return response;
-            }
-
-            using var httpClient = _httpClientFactory.CreateClient("NightscoutClient");
-
-            if (!NightscoutAddress.TryResolve(nightscoutUrl, out var address))
-            {
-                response.ErrorMessage = NightscoutAddress.InvalidUrlMessage;
-                response.StatusCode = 500;
-                return response;
-            }
-
             var forwardedPath = CredentialPathRedactor.WithoutCredentialQuery(request.Path);
             if (!address.TryFor(forwardedPath, out var requestUri))
             {
                 response.ErrorMessage = NightscoutAddress.OutsideBaseMessage;
                 response.StatusCode = 500;
+                response.Refused = true;
                 return response;
             }
+
+            using var httpClient = _httpClientFactory.CreateClient(
+                configured ? "NightscoutClient" : CompatibilityProxyServiceExtensions.ManualTestHttpClientName);
+
+            timeout = httpClient.Timeout;
 
             using var httpRequest = new HttpRequestMessage(
                 new HttpMethod(request.Method),
                 requestUri);
             httpRequest.ShowRedacted(address, forwardedPath, _pathRedactor);
 
-            // Add correlation ID header for tracking
             if (!string.IsNullOrEmpty(correlationId))
             {
                 httpRequest.Headers.Add("X-Correlation-ID", correlationId);
             }
 
-            // Add Nightscout authentication
-            AddNightscoutAuth(httpRequest);
+            if (configured && !CarriesApiSecret(request))
+            {
+                AddNightscoutAuth(httpRequest);
+            }
 
-            // Add headers (excluding content headers which are handled separately)
             foreach (var header in request.Headers)
             {
                 if (header.Key.StartsWith("Content-", StringComparison.OrdinalIgnoreCase))
                     continue;
+                if (IsApiSecret(header.Key) && !HasValue(header.Value))
+                    continue;
                 httpRequest.Headers.TryAddWithoutValidation(header.Key, header.Value);
             }
 
-            // Add content if present
             if (request.Body?.Length > 0)
             {
                 httpRequest.Content = new ByteArrayContent(request.Body);
@@ -182,7 +231,6 @@ public class RequestForwardingService : IRequestForwardingService
             response.ContentType = httpResponse.Content.Headers.ContentType?.ToString();
             response.Body = await httpResponse.Content.ReadAsByteArrayAsync(cancellationToken);
 
-            // Copy response headers
             foreach (var header in httpResponse.Headers)
             {
                 response.Headers[header.Key] = header.Value.ToArray();
@@ -192,7 +240,10 @@ public class RequestForwardingService : IRequestForwardingService
                 response.Headers[header.Key] = header.Value.ToArray();
             }
 
-            _circuitBreaker.RecordSuccess();
+            if (configured)
+            {
+                _circuitBreaker.RecordSuccess(_tenant.TenantId, NightscoutBreakerTraffic.CompatibilityProxy);
+            }
 
             _logger.LogDebug(
                 "Received response from Nightscout: {StatusCode} in {ResponseTime}ms [CorrelationId: {CorrelationId}]",
@@ -202,17 +253,28 @@ public class RequestForwardingService : IRequestForwardingService
         }
         catch (TaskCanceledException ex) when (ex.InnerException is TimeoutException)
         {
-            _circuitBreaker.RecordFailure();
+            if (configured)
+            {
+                _circuitBreaker.RecordFailure(_tenant.TenantId, NightscoutBreakerTraffic.CompatibilityProxy);
+            }
             _logger.LogWarning(
                 "Request to Nightscout timed out after {Timeout}s [CorrelationId: {CorrelationId}]",
-                _configuration.Value.TimeoutSeconds,
+                timeout.TotalSeconds,
                 correlationId);
             response.ErrorMessage = "Request timed out";
             response.StatusCode = 408;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is HttpRequestException
+            or OperationCanceledException
+            or ExecutionRejectedException
+            or IOException
+            or InvalidOperationException
+            or ArgumentException)
         {
-            _circuitBreaker.RecordFailure();
+            if (configured)
+            {
+                _circuitBreaker.RecordFailure(_tenant.TenantId, NightscoutBreakerTraffic.CompatibilityProxy);
+            }
             _logger.LogError(
                 ex,
                 "Error forwarding request to Nightscout [CorrelationId: {CorrelationId}]",
@@ -228,19 +290,22 @@ public class RequestForwardingService : IRequestForwardingService
         return response;
     }
 
+    private static bool CarriesApiSecret(ClonedRequest request) =>
+        request.Headers.Any(header => IsApiSecret(header.Key) && HasValue(header.Value));
+
+    private static bool IsApiSecret(string headerName) =>
+        string.Equals(headerName, ApiSecretHeader, StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasValue(string[] values) => values.Any(value => !string.IsNullOrEmpty(value));
+
     private void AddNightscoutAuth(HttpRequestMessage request)
     {
         var apiSecret = _nightscoutConfig.ApiSecret;
         if (string.IsNullOrEmpty(apiSecret))
             return;
 
-        // Only add if not already present from the incoming request
-        if (!request.Headers.Contains("api-secret"))
-        {
-            var hash = ComputeSha1Hash(apiSecret);
-            request.Headers.Add("api-secret", hash);
-            _logger.LogDebug("Added api-secret header to Nightscout request");
-        }
+        request.Headers.Add(ApiSecretHeader, ComputeSha1Hash(apiSecret));
+        _logger.LogDebug("Added api-secret header to Nightscout request");
     }
 
     private static string ComputeSha1Hash(string input)

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 
 namespace Nocturne.Core.Contracts.Connectors;
@@ -93,6 +94,9 @@ public class ConnectorConfigurationResponse
     /// </summary>
     public string? LastErrorMessage { get; set; }
 
+    /// <summary>Why the most recent sync failed, which the web app words.</summary>
+    public ConnectorSyncReason? LastErrorReason { get; set; }
+
     public DateTime? LastErrorAt { get; set; }
 
     public bool IsHealthy { get; set; } = true;
@@ -126,6 +130,9 @@ public class ConnectorStatusInfo
     public bool HasDatabaseConfig { get; set; }
 
     public bool HasSecrets { get; set; }
+
+    /// <summary>The names of the secrets that hold a stored value; never the values.</summary>
+    public IReadOnlyList<string> StoredSecrets { get; set; } = [];
 
     public DateTimeOffset? LastModified { get; set; }
 }
@@ -173,11 +180,11 @@ public interface IConnectorConfigurationService
     /// replaces its carried ciphertext.
     /// </param>
     /// <param name="ct">Cancels the operation</param>
-    /// <returns>The saved configuration, each address in full as <see cref="GetConfigurationAsync"/> gives it</returns>
+    /// <returns>The row the save wrote, as <see cref="GetStoredAsync"/> gives it</returns>
     /// <exception cref="SecretEncryptionNotConfiguredException">
     /// Encryption is not configured and an address holds a path, query, fragment or user info.
     /// </exception>
-    Task<ConnectorConfigurationResponse> SaveConfigurationAsync(
+    Task<StoredConnectorConfiguration> SaveConfigurationAsync(
         string connectorName,
         JsonDocument configuration,
         string? modifiedBy = null,
@@ -274,7 +281,8 @@ public interface IConnectorConfigurationService
     /// <param name="connectorName">The connector name</param>
     /// <param name="lastSyncAttempt">When the connector last attempted to sync</param>
     /// <param name="lastSuccessfulSync">When the connector last successfully completed a sync</param>
-    /// <param name="lastErrorMessage">The error message from the most recent failure</param>
+    /// <param name="lastErrorMessage">The detail of the most recent failure, for logs</param>
+    /// <param name="lastErrorReason">Why the most recent failure happened; cleared with an empty <paramref name="lastErrorMessage"/></param>
     /// <param name="lastErrorAt">When the error occurred</param>
     /// <param name="isHealthy">Current health status</param>
     /// <param name="ct">Cancels the operation</param>
@@ -283,6 +291,7 @@ public interface IConnectorConfigurationService
         DateTime? lastSyncAttempt = null,
         DateTime? lastSuccessfulSync = null,
         string? lastErrorMessage = null,
+        ConnectorSyncReason? lastErrorReason = null,
         DateTime? lastErrorAt = null,
         bool? isHealthy = null,
         CancellationToken ct = default

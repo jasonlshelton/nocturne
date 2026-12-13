@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createMessageTimer } from "#lib/hooks/message-timer.svelte.js";
   import SuccessBanner from "#lib/forms/SuccessBanner.svelte";
   import { indexBy } from "#lib/utils/collections.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -46,12 +47,10 @@
   let errorMessage = $state<string | null>(null);
   let successMessage = $state<{ text: string; wash: boolean } | null>(null);
 
-  function clearMessages() {
-    setTimeout(() => {
-      successMessage = null;
-      errorMessage = null;
-    }, 3000);
-  }
+  const messageTimer = createMessageTimer(3000, () => {
+    successMessage = null;
+    errorMessage = null;
+  });
 
   function startEdit(id: string, currentLabel: string | undefined) {
     editingId = id;
@@ -71,10 +70,10 @@
       await rename({ id, request: { label: editLabel.trim() || null } });
       successMessage = { text: "Device renamed.", wash: true };
       editingId = null;
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
       errorMessage = describeSubmitError(err, "Failed to rename device. Try again.");
-      clearMessages();
+      messageTimer.restart();
     } finally {
       isSaving = null;
     }
@@ -86,10 +85,10 @@
     try {
       await revoke(id);
       successMessage = { text: "Device revoked.", wash: false };
-      clearMessages();
+      messageTimer.restart();
     } catch (err) {
       errorMessage = describeSubmitError(err, "Failed to revoke device. Try again.");
-      clearMessages();
+      messageTimer.restart();
     } finally {
       isRevoking = null;
     }
@@ -100,8 +99,7 @@
   <Card.Header>
     <h2 class="font-semibold leading-none">Devices</h2>
     <Card.Description>
-      Apps registered to receive alerts and actuations, such as the desktop
-      Companion
+      Apps registered to receive alerts and actuations, such as the desktop Companion
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-4">
@@ -206,8 +204,7 @@
                       </Button>
                     {/snippet}
                     {#snippet description()}
-                      Revoke this device? It will stop receiving alerts until
-                      it re-registers.
+                      Revoke this device? It will stop receiving alerts until it re-registers.
                     {/snippet}
                   </ConfirmDialog>
                 {/if}
@@ -234,11 +231,7 @@
             {/if}
 
             <p class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground">
-              <ConnectionTime
-                label="Last seen"
-                at={device.lastSeenAt}
-                now={now.current}
-              />
+              <ConnectionTime label="Last seen" at={device.lastSeenAt} now={now.current} />
               <span>
                 {#if device.appName}
                   Paired through {device.appName}

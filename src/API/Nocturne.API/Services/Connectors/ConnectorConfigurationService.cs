@@ -98,6 +98,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return null;
         }
 
+        return StoredOf(entity);
+    }
+
+    private StoredConnectorConfiguration StoredOf(ConnectorConfigurationRecord entity)
+    {
         var response = ResponseOf(entity);
         var ciphertexts = response.UnreadableAddresses.Count == 0
             ? new Dictionary<string, string>()
@@ -121,6 +126,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         LastSyncAttempt = entity.LastSyncAttempt,
         LastSuccessfulSync = entity.LastSuccessfulSync,
         LastErrorMessage = entity.LastErrorMessage,
+        LastErrorReason = entity.LastErrorReason,
         LastErrorAt = entity.LastErrorAt,
         IsHealthy = entity.IsHealthy
     };
@@ -172,7 +178,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     }
 
     /// <inheritdoc />
-    public async Task<ConnectorConfigurationResponse> SaveConfigurationAsync(
+    public async Task<StoredConnectorConfiguration> SaveConfigurationAsync(
         string connectorName,
         JsonDocument configuration,
         string? modifiedBy = null,
@@ -197,7 +203,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             ModifiedBy = modifiedBy
         });
 
-        return ResponseOf(entity);
+        return StoredOf(entity);
     }
 
     /// <inheritdoc />
@@ -415,6 +421,15 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         return Task.FromResult<IReadOnlyDictionary<string, Type>?>(configType is null ? null : ConnectorConfigurationBinder.BoundKeyTypes(configType));
     }
 
+    private static string[] StoredSecretNames(string? secretsJson)
+    {
+        if (string.IsNullOrEmpty(secretsJson))
+            return [];
+
+        var stored = JsonSerializer.Deserialize<Dictionary<string, string>>(secretsJson, _jsonOptions);
+        return stored?.Where(secret => !string.IsNullOrEmpty(secret.Value)).Select(secret => secret.Key).ToArray() ?? [];
+    }
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<ConnectorStatusInfo>> GetAllConnectorStatusAsync(CancellationToken ct = default)
     {
@@ -438,6 +453,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
                 IsEnabled = isEnabled,
                 HasDatabaseConfig = hasDbConfig,
                 HasSecrets = hasDbConfig && dbConfig!.HoldsSecrets,
+                StoredSecrets = hasDbConfig ? StoredSecretNames(dbConfig!.SecretsJson) : [],
                 LastModified = hasDbConfig ? dbConfig!.LastModified : null
             };
 
@@ -827,6 +843,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             schema["x-hidden"] = true;
         }
 
+        if (!string.IsNullOrEmpty(connectorAttr.NeedsSecret))
+        {
+            schema["x-needsSecret"] = ToCamelCase(connectorAttr.NeedsSecret);
+        }
+
         return schema;
     }
 
@@ -876,6 +897,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             LastSyncAttempt = config.LastSyncAttempt,
             LastSuccessfulSync = config.LastSuccessfulSync,
             LastErrorMessage = config.LastErrorMessage,
+            LastErrorReason = config.LastErrorReason,
             LastErrorAt = config.LastErrorAt,
             IsHealthy = config.IsHealthy
         };
@@ -884,7 +906,8 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     /// <inheritdoc />
     /// <remarks>
     /// To clear error fields, pass special values:
-    /// - Pass string.Empty for lastErrorMessage to clear the error message
+    /// - Pass string.Empty for lastErrorMessage to clear the error message, and the reason when none is passed
+    /// - A healthy write that passes neither a message nor a reason clears the reason
     /// - Pass DateTime.MinValue for lastErrorAt to clear the error timestamp
     /// </remarks>
     public async Task UpdateHealthStateAsync(
@@ -892,6 +915,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         DateTime? lastSyncAttempt = null,
         DateTime? lastSuccessfulSync = null,
         string? lastErrorMessage = null,
+        ConnectorSyncReason? lastErrorReason = null,
         DateTime? lastErrorAt = null,
         bool? isHealthy = null,
         CancellationToken ct = default
@@ -904,6 +928,9 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
                 LastSuccessfulSync: lastSuccessfulSync,
                 LastErrorMessage: lastErrorMessage,
                 ClearLastErrorMessage: lastErrorMessage == string.Empty,
+                LastErrorReason: lastErrorReason,
+                ClearLastErrorReason: lastErrorReason is null
+                    && (lastErrorMessage == string.Empty || (isHealthy == true && lastErrorMessage is null)),
                 LastErrorAt: lastErrorAt,
                 ClearLastErrorAt: lastErrorAt == DateTime.MinValue,
                 IsHealthy: isHealthy),

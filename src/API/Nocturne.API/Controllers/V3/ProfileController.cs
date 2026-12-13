@@ -5,6 +5,8 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Profiles;
@@ -37,17 +39,38 @@ public class ProfileController : BaseV3Controller<Profile>
 
     private readonly IProfileProjectionService _projectionService;
     private readonly IProfileWriteService _writeService;
+    private readonly ICollectionLastModifiedReader _collections;
 
     public ProfileController(
         IProfileProjectionService projectionService,
         IProfileWriteService writeService,
         IDocumentProcessingService documentProcessingService,
-        ILogger<ProfileController> logger
+        ILogger<ProfileController> logger,
+        ICollectionLastModifiedReader collections
     )
         : base(documentProcessingService, logger)
     {
         _projectionService = projectionService;
         _writeService = writeService;
+        _collections = collections;
+    }
+
+    /// <summary>
+    /// When a search's answer last changed: the newest write to any table a profile is read from,
+    /// deleted rows included, and at least the newest served stamp. A document's own stamp can go
+    /// down (deleting the newest version of a store it joins leaves the older one's), so the served
+    /// stamps alone would answer a conditional GET with 304 over a changed document. With no write
+    /// recorded, the served stamps.
+    /// </summary>
+    private async Task<DateTimeOffset?> SearchLastModifiedAsync(
+        IReadOnlyCollection<Profile> profiles, CancellationToken ct)
+    {
+        var served = GetLastModified(profiles.Cast<object>());
+        if (await _collections.LastModifiedAsync(ApplicationConstants.ApiRoutes.Native.Profile, ct) is not { } stamp)
+            return served;
+
+        var written = new DateTimeOffset(DateTime.SpecifyKind(stamp, DateTimeKind.Utc));
+        return served is { } newest && newest > written ? newest : written;
     }
 
     /// <summary>
@@ -76,7 +99,7 @@ public class ProfileController : BaseV3Controller<Profile>
 
         var profilesList = profiles.ToList();
 
-        var lastModified = GetLastModified(profilesList.Cast<object>());
+        var lastModified = await SearchLastModifiedAsync(profilesList, cancellationToken);
 
         if (lastModified.HasValue && ShouldReturn304(lastModified.Value, parameters))
         {
@@ -235,8 +258,10 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <param name="profile">Updated profile data</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
+    /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
     [Authorize]
+    [BufferRequestBody]
     [RequireScope(Scope.TherapyReadWrite)]
     [NightscoutEndpoint("/api/v3/profile/{id}")]
     [ProducesResponseType(200)]
@@ -266,8 +291,15 @@ public class ProfileController : BaseV3Controller<Profile>
             );
         }
 
-        if (profile.IsValid == false)
-            return IsValidImmutable();
+        var stored = await _projectionService.GetProfileByIdAsync(id, cancellationToken);
+        if (stored is null && profile.IsValid == false)
+            return ImmutableFieldRefusal("isValid");
+
+        if (stored is not null
+            && UnwrittenUpdateAnswer(
+                V3Collection.Profile, await SentBodyAsync(cancellationToken),
+                ToV3Document(stored, stored.Id), id, replace: true) is { } refused)
+            return refused;
 
         ProcessProfileForCreation(profile);
 
