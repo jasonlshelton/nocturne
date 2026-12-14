@@ -712,7 +712,6 @@ msgstr ""
 #~ msgid "Identity Providers"
 #~ msgstr ""
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "Configure OpenID Connect providers for single sign-on."
 msgstr ""
@@ -723,7 +722,6 @@ msgstr ""
 #~ msgid "No identity providers configured."
 #~ msgstr ""
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/admin/OidcProviderDialog.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
@@ -733,7 +731,6 @@ msgstr ""
 msgid "Enabled"
 msgstr ""
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/IntegrationsTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/alerts/AlertRuleRow.svelte
@@ -741,7 +738,6 @@ msgstr ""
 msgid "Disabled"
 msgstr ""
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/lib/components/alerts/DndNoticeStrip.svelte
@@ -750,12 +746,10 @@ msgstr ""
 msgid "Disable"
 msgstr ""
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "Enable"
 msgstr ""
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/members/MemberCard.svelte
@@ -766,7 +760,6 @@ msgstr ""
 msgid "Edit"
 msgstr ""
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/lib/components/audit/AuditMutationsTable.svelte
@@ -2967,9 +2960,8 @@ msgstr ""
 #~ msgid "Cancelled"
 #~ msgstr ""
 
-#: src/lib/components/connectors/DeduplicationDialog.svelte
-msgid "Job failed"
-msgstr ""
+#~ msgid "Job failed"
+#~ msgstr ""
 
 #: src/lib/components/connectors/DeduplicationDialog.svelte
 #: src/lib/components/connectors/DeduplicationDialog.svelte
@@ -2985,9 +2977,8 @@ msgstr ""
 msgid "Deduplication failed"
 msgstr ""
 
-#: src/lib/components/connectors/DeduplicationDialog.svelte
-msgid "An unknown error occurred"
-msgstr ""
+#~ msgid "An unknown error occurred"
+#~ msgstr ""
 
 #~ msgid "Deduplication cancelled"
 #~ msgstr ""
@@ -31608,10 +31599,8 @@ msgstr ""
 msgid "Nocturne sent it."
 msgstr ""
 
-#. 0: delivery.lastError ? ` (${delivery.lastError})` \\: ""
-#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
-msgid "Nocturne could not send it{0}."
-msgstr ""
+#~ msgid "Nocturne could not send it{0}."
+#~ msgstr ""
 
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
 msgid "still sending."
@@ -32823,12 +32812,10 @@ msgstr ""
 msgid "<0/> Back to settings"
 msgstr ""
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "Identity providers"
 msgstr ""
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "<0/> Add provider"
 msgstr ""
@@ -37246,7 +37233,6 @@ msgstr ""
 msgid "No active tracker alerts"
 msgstr ""
 
-#: src/lib/components/admin/IdentityProvidersTabContent.svelte
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
 msgid "No identity providers configured"
 msgstr ""
@@ -61732,4 +61718,45 @@ msgstr ""
 
 #: src/lib/connectors/connector-sync-reason.svelte.ts
 msgid "The date range is not valid. Choose a different range."
+msgstr ""
+
+#: src/lib/components/alerts/ForecastOffWarning.svelte
+msgid "While the forecast is off, only the forecast conditions stop. The other conditions still work."
+msgstr ""
+
+#: src/lib/components/alerts/ForecastOffWarning.svelte
+msgid "This rule does not fire while the forecast is off."
+msgstr ""
+
+#: src/lib/components/alerts/ForecastOffWarning.svelte
+msgid "These conditions are not true while the forecast is off."
+msgstr ""
+
+#: src/lib/components/layout/NotificationItem.svelte
+msgid "This rule uses the glucose forecast."
+msgstr ""
+
+#. 0: copy.phrase
+#: src/lib/components/shared/ForecastOffNote.svelte
+msgid "Forecast off: {0} set. <0/>"
+msgstr ""
+
+#: src/lib/components/connectors/DeduplicationDialog.svelte
+msgid "The deduplication job failed. Try again."
+msgstr ""
+
+#: src/lib/components/connectors/DeduplicationDialog.svelte
+msgid "The job did not finish. Try again."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "Nocturne could not send it."
+msgstr ""
+
+#: src/lib/components/admin/provider-action.svelte.ts
+msgid "Identity providers come from configuration. Change them there."
+msgstr ""
+
+#: src/lib/components/admin/provider-action.svelte.ts
+msgid "Nocturne did not change the provider."
 msgstr ""

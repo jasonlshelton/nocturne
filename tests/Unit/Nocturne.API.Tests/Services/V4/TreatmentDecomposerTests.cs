@@ -56,7 +56,7 @@ public class TreatmentDecomposerTests : IDisposable
             .ReturnsAsync((Guid?)null);
 
         _decomposer = TreatmentDecomposerDoubles.Stored(
-            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), Mock.Of<IAuditContext>(),
+            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
             tempBasal: _tempBasalRepoMock.Object,
             stateSpans: _stateSpanServiceMock.Object,
             foods: _treatmentFoodServiceMock.Object,
@@ -2541,9 +2541,9 @@ public class TreatmentDecomposerTests : IDisposable
         var factory = new TestNocturneDbContextFactory(_context);
         var group = Guid.CreateVersion7();
         var at = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime;
-        await new BolusRepository(factory, Mock.Of<IDuplicateLinker>(), Mock.Of<IAuditContext>(), NullLogger<BolusRepository>.Instance)
+        await new BolusRepository(factory, Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<BolusRepository>.Instance)
             .CreateAsync(new V4Models.Bolus { LegacyId = "native-meal", Timestamp = at, Insulin = 2, CorrelationId = group }, WriteOrigin.Live);
-        var stored = await new CarbIntakeRepository(factory, Mock.Of<IDuplicateLinker>(), Mock.Of<IAuditContext>(), NullLogger<CarbIntakeRepository>.Instance)
+        var stored = await new CarbIntakeRepository(factory, Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<CarbIntakeRepository>.Instance)
             .CreateAsync(new V4Models.CarbIntake { Timestamp = at, Carbs = 20, CorrelationId = group }, WriteOrigin.Live);
 
         await _decomposer.DecomposeOneAsync(
@@ -3860,6 +3860,45 @@ public class TreatmentDecomposerTests : IDisposable
     }
 
     [Fact]
+    public void ExtractAapsIcfg_NoConcentration_LeavesItUnset()
+    {
+        var icfgJson = JsonSerializer.SerializeToElement(new
+        {
+            insulinLabel = "NovoRapid",
+            insulinEndTime = 12600000L,
+            insulinPeakTime = 3300000L
+        });
+
+        var treatment = new Treatment
+        {
+            Id = "icfg-no-concentration",
+            Mills = 1700000000000,
+            AdditionalProperties = new Dictionary<string, object> { ["icfg"] = icfgJson }
+        };
+
+        TreatmentDecomposer.ExtractAapsIcfg(treatment)!.Concentration.Should().BeNull();
+    }
+
+    [Fact]
+    public void ExtractAapsIcfg_NullConcentration_KeepsTheCurveAndLeavesItUnset()
+    {
+        var icfgJson = JsonSerializer.Deserialize<JsonElement>(
+            """{"insulinLabel":"NovoRapid","insulinEndTime":12600000,"insulinPeakTime":3300000,"concentration":null}""");
+
+        var treatment = new Treatment
+        {
+            Id = "icfg-null-concentration",
+            Mills = 1700000000000,
+            AdditionalProperties = new Dictionary<string, object> { ["icfg"] = icfgJson }
+        };
+
+        var ctx = TreatmentDecomposer.ExtractAapsIcfg(treatment);
+
+        ctx.Should().NotBeNull();
+        (ctx!.Dia, ctx.Peak, ctx.Concentration).Should().Be((3.5, 55, (int?)null));
+    }
+
+    [Fact]
     public void ExtractAapsIcfg_U40Concentration_ConvertsCorrectly()
     {
         var icfgJson = JsonSerializer.SerializeToElement(new
@@ -3920,6 +3959,33 @@ public class TreatmentDecomposerTests : IDisposable
         insulin.Peak.Should().Be(55);
         insulin.Concentration.Should().Be(100);
         insulin.Curve.Should().BeNull("AAPS sends no curve");
+    }
+
+    [Fact]
+    public async Task DecomposeProfileSwitch_WithAapsIcfgSendingNoConcentration_KeepsNoConcentrationOnTheSnapshot()
+    {
+        var treatment = new Treatment
+        {
+            Id = "profile-switch-icfg-no-concentration",
+            EventType = "Profile Switch",
+            Mills = 1700000000000,
+            Profile = "Default",
+            EnteredBy = "AAPS",
+            AdditionalProperties = new Dictionary<string, object>
+            {
+                ["icfg"] = JsonSerializer.SerializeToElement(new
+                {
+                    insulinLabel = "NovoRapid",
+                    insulinEndTime = 12600000L,
+                    insulinPeakTime = 3300000L
+                })
+            }
+        };
+
+        var result = await _decomposer.DecomposeOneAsync(treatment, WriteOrigin.Live);
+
+        result.CreatedRecords.OfType<V4Models.ProfileActivation>().Single().Snapshot!.Insulin!
+            .Concentration.Should().BeNull();
     }
 
     #endregion

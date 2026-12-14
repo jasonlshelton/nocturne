@@ -163,7 +163,7 @@ public class ClampedDuplicateGroupDeleteTests : IAsyncLifetime
         {
             await using var db = await Contexts(scope).CreateAsync();
             var result = await db.AuditedSoftDeleteWithEntitiesAsync(
-                db.Notes.Where(n => n.Id == recent), new Mock<IAuditContext>().Object, "test",
+                db.Notes.Where(n => n.Id == recent), new TestAuditActor(), "test",
                 duplicates: DuplicateDelete.EveryCopy);
 
             result.Count.Should().Be(1);
@@ -219,7 +219,7 @@ public class ClampedDuplicateGroupDeleteTests : IAsyncLifetime
         {
             await using var db = await Contexts(scope).CreateAsync();
             var result = await db.AuditedSoftDeleteWithEntitiesAsync(
-                db.Notes.Where(n => n.Id == recent), new Mock<IAuditContext>().Object, "test",
+                db.Notes.Where(n => n.Id == recent), new TestAuditActor(), "test",
                 duplicates: DuplicateDelete.EveryCopy);
 
             result.Count.Should().Be(2);
@@ -326,12 +326,7 @@ public class ClampedDuplicateGroupDeleteTests : IAsyncLifetime
             .Where(n => ids.Contains(n.Id) && n.DeletedAt != null).Select(n => n.Id).ToListAsync();
     }
 
-    private static IAuditContext Actor()
-    {
-        var actor = new Mock<IAuditContext>();
-        actor.SetupGet(a => a.SubjectId).Returns(Guid.NewGuid());
-        return actor.Object;
-    }
+    private static IAuditContext Actor() => new TestAuditActor { SubjectId = Guid.NewGuid() };
 
     private async Task<List<MutationAuditLogEntity>> AuditRowsAsync(IAuditContext actor)
     {
@@ -357,13 +352,13 @@ public class ClampedDuplicateGroupDeleteTests : IAsyncLifetime
     private static StateSpanRepository SpanRepository(AsyncServiceScope scope) => new(
         Contexts(scope),
         new Mock<IDuplicateLinker>().Object,
-        new Mock<IAuditContext>().Object,
+        new TestAuditActor(),
         NullLogger<StateSpanRepository>.Instance);
 
     private static NoteRepository NoteRepository(AsyncServiceScope scope, RecordingV4RecordBroadcaster<Note> broadcaster) => new(
         Contexts(scope),
         new Mock<IDuplicateLinker>().Object,
-        new Mock<IAuditContext>().Object,
+        new TestAuditActor(),
         NullLogger<NoteRepository>.Instance,
         broadcaster);
 }

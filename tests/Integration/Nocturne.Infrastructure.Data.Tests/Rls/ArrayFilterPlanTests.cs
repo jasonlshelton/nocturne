@@ -2,9 +2,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
-using Nocturne.Infrastructure.Data.Configuration;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 
@@ -41,13 +42,13 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
     {
         var tenant = Guid.NewGuid();
         await db.SeedAsync(tenant, Groups);
-        await using var source = RuntimePool();
-        await using var conn = await OpenAsync(source, tenant);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
         var plans = Plans(conn);
 
         for (var run = 0; run < Deletes; run++)
         {
-            await using var ctx = Context(conn, tenant);
+            await using var ctx = TestContexts.ContextOver(conn, tenant);
             await using var transaction = await ctx.Database.BeginTransactionAsync();
             (await ctx.AuditedSoftDeleteAsync(
                 ctx.SensorGlucose.Selected(RecordSelector.ForSource("source-a")),
@@ -123,11 +124,11 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
     {
         var tenant = Guid.NewGuid();
         await NpgsqlTestCommands.SeedTenantAsync(db.MigratorConnectionString, tenant);
-        await using var source = RuntimePool();
-        await using var conn = await OpenAsync(source, tenant);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
         var start = DateTime.UtcNow.Date;
         var ending = new List<StateSpan>();
-        await using (var seed = Context(conn, tenant))
+        await using (var seed = TestContexts.ContextOver(conn, tenant))
         {
             for (var i = 0; i < ArrayFilterPlans.HashedArrayLength; i++)
             {
@@ -145,8 +146,7 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
         }
 
         var recorder = new StatementRecorder();
-        var options = new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql(conn).AddInterceptors(recorder).Options;
-        await using var ctx = new NocturneDbContext(options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
         var repository = new StateSpanRepository(
             ctx.AsFactory(), DeduplicationModules.Linker(ctx.AsFactory()), SystemAuditContext.ForService("test"),
             NullLogger<StateSpanRepository>.Instance);
@@ -159,6 +159,82 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
         statements.FindIndex(s => IsArrayFilter(s) && s.Contains("linked_records", StringComparison.Ordinal))
             .Should().BeGreaterThan(plan);
         (await ctx.StateSpans.AsNoTracking().CountAsync(s => s.EndTimestamp == null)).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.HashedArrayLength, 1)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength - 1, 0)]
+    public async Task ReadingTheSurvivorsOfAHashedArrayOfEvents_PlansBeforeReadingTheirGroups(int events, int planned)
+    {
+        var tenant = Guid.NewGuid();
+        await NpgsqlTestCommands.SeedTenantAsync(db.MigratorConnectionString, tenant);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        await using (var seed = TestContexts.ContextOver(conn, tenant))
+        {
+            seed.DeviceEvents.AddRange(Enumerable.Range(0, events).Select(i => new DeviceEventEntity
+            {
+                Id = Guid.CreateVersion7(),
+                Timestamp = DateTime.UtcNow.AddMinutes(-i),
+                EventType = nameof(DeviceEventType.SiteChange),
+                LegacyId = $"event-{i}",
+            }));
+            await seed.SaveChangesAsync();
+        }
+
+        var recorder = new StatementRecorder();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
+
+        (await DuplicateGroupPrimaries.ReadSurvivorsAsync(
+                ctx, RecordType.DeviceEvent, ctx.DeviceEvents.AsNoTracking(), (survivors, token) => survivors.CountAsync(token), default))
+            .Should().Be(events);
+
+        PlannedBeforeTheGroupRead(recorder.All.ToList(), planned);
+    }
+
+    [Theory]
+    [InlineData(ArrayFilterPlans.HashedArrayLength, 1)]
+    [InlineData(ArrayFilterPlans.HashedArrayLength - 1, 0)]
+    public async Task ShowingAHashedArrayOfCopiesOnce_PlansBeforeReadingTheirGroups(int groups, int planned)
+    {
+        var tenant = Guid.NewGuid();
+        await NpgsqlTestCommands.SeedTenantAsync(db.MigratorConnectionString, tenant);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
+        var start = DateTime.UtcNow.Date;
+        await using (var seed = TestContexts.ContextOver(conn, tenant))
+        {
+            for (var i = 0; i < groups; i++)
+            {
+                var primary = Illness($"primary-{i}", "source-a", start.AddHours(-i));
+                var copy = Illness($"copy-{i}", "source-b", start.AddHours(-i));
+                var canonical = Guid.CreateVersion7();
+                seed.StateSpans.AddRange(primary, copy);
+                seed.LinkedRecords.AddRange(SpanLink(canonical, primary, true), SpanLink(canonical, copy, false));
+            }
+
+            await seed.SaveChangesAsync();
+            await seed.Database.ExecuteSqlAsync($"UPDATE state_spans SET is_duplicate = true WHERE original_id LIKE 'copy-%'");
+        }
+
+        var recorder = new StatementRecorder();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
+        var spans = ctx.StateSpans.AsNoTracking();
+
+        (await DuplicateGroupServing.ReadShownOnceAsync(
+                ctx, spans, spans, keepDeleted: false, (shown, token) => shown.CountAsync(token), default))
+            .Should().Be(groups);
+
+        PlannedBeforeTheGroupRead(recorder.All.ToList(), planned);
+    }
+
+    private static void PlannedBeforeTheGroupRead(List<string> statements, int planned)
+    {
+        var groupRead = statements.FindIndex(s => IsArrayFilter(s) && s.Contains("linked_records", StringComparison.Ordinal));
+        groupRead.Should().BeGreaterThan(-1, "the groups are read by id");
+        statements.Count(IsPlanSetting).Should().Be(planned);
+        if (planned > 0)
+            statements.FindIndex(IsPlanSetting).Should().BeLessThan(groupRead);
     }
 
     private static StateSpanEntity Illness(string originalId, string source, DateTime start) =>
@@ -186,11 +262,10 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
     {
         var tenant = Guid.NewGuid();
         await db.SeedAsync(tenant, records);
-        await using var source = RuntimePool();
-        await using var conn = await OpenAsync(source, tenant);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
         var recorder = new StatementRecorder();
-        var options = new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql(conn).AddInterceptors(recorder).Options;
-        await using var ctx = new NocturneDbContext(options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
         var stored = await ctx.SensorGlucose.AsNoTracking().Where(g => g.DataSource == "source-a").ToListAsync();
         var inputs = stored
             .Select(g => new DeduplicationInput(g.Id, g.Timestamp.ToMills(), g.DataSource!, MatchCriteriaMapper.From(g)))
@@ -206,13 +281,10 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
     {
         var tenant = Guid.NewGuid();
         await db.SeedAsync(tenant, groups, recordType);
-        await using var source = RuntimePool();
-        await using var conn = await OpenAsync(source, tenant);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
         var recorder = new StatementRecorder();
-        await using var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(recorder)
-            .Options) { TenantId = tenant };
+        await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
 
         await DeduplicationModules.Reconciler(ctx.AsFactory()).MergeAllAsync(recordType, default);
         return recorder.All.ToList();
@@ -231,8 +303,8 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
     {
         var tenant = Guid.NewGuid();
         await db.SeedAsync(tenant, Groups);
-        await using var source = RuntimePool();
-        await using var conn = await OpenAsync(source, tenant);
+        await using var source = TestContexts.RuntimePool(db.AppConnectionString);
+        await using var conn = await source.OpenPinnedAsync(tenant);
         Guid[] canonicals;
         await using (var read = new NpgsqlCommand("SELECT DISTINCT canonical_id FROM linked_records", conn))
         await using (var reader = await read.ExecuteReaderAsync())
@@ -246,7 +318,7 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
         var plans = Plans(conn);
         for (var run = 0; run < Runs; run++)
         {
-            await using var ctx = Context(conn, tenant);
+            await using var ctx = TestContexts.ContextOver(conn, tenant);
             await using var transaction = await ctx.Database.BeginTransactionAsync();
             if (planned)
                 await ctx.PlanForEachArrayAsync(canonicals.Length, default);
@@ -268,20 +340,6 @@ public class ArrayFilterPlanTests(SourceDeletePlanTests.NeverAnalysedDatabase db
                 "a scan of the tenant tests each link against the parameter array: " + lockPlan);
         }
     }
-
-    /// <summary>The runtime pool as the API builds it, held to one connection so every run shares a backend.</summary>
-    private NpgsqlDataSource RuntimePool() => PostgresRuntimeOptions.BuildRuntimeDataSource(
-        new PostgreSqlConfiguration { ConnectionString = db.AppConnectionString, MaxPoolSize = 1 });
-
-    private static async Task<NpgsqlConnection> OpenAsync(NpgsqlDataSource source, Guid tenant)
-    {
-        var conn = await source.OpenConnectionAsync();
-        await conn.PinTenantAsync(tenant);
-        return conn;
-    }
-
-    private static NocturneDbContext Context(NpgsqlConnection conn, Guid tenant) =>
-        new(new DbContextOptionsBuilder<NocturneDbContext>().UseNpgsql(conn).Options) { TenantId = tenant };
 
     /// <summary>The plans <c>auto_explain</c> sends back on <paramref name="conn"/> from now on, in order.</summary>
     private static List<string> Plans(NpgsqlConnection conn)

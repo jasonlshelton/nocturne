@@ -24,7 +24,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// (<c>ReadVisibilityFilter</c>), so a query of the links anywhere else is either a second visibility
 /// rule or group bookkeeping the module owns. A read is a member access of <c>LinkedRecords</c>, a
 /// <c>Set&lt;LinkedRecordEntity&gt;()</c>, SQL selecting from or joining <c>linked_records</c>, or a
-/// call of the module's <c>SurvivorsOf</c>, which shows rows by their group's primary for its caller.
+/// call of the module's <c>ReadSurvivorsAsync</c>, which shows rows by their group's primary for its caller.
 /// </para>
 /// </remarks>
 [Trait("Category", "Unit")]
@@ -79,12 +79,6 @@ public partial class DuplicateFlagWriterGuardTests
             "selects the purged rows' own links to delete them",
         [$"{Data}/Extensions/SoftDeleteRestoreExtensions.cs: SoftDeleteRestoreExtensions.CoDeletedCopiesAsync"] =
             "finds the group mates a restore brings back with a row, which is group bookkeeping, not visibility",
-        [$"{Data}/Repositories/V4/SensorGlucoseRepository.cs: SensorGlucoseRepository.StreamReadingsOf"] =
-            "reads hidden copies on purpose and leaves out the reading's own group, so a copy of a reading is never its predecessor nor in its recent readings",
-        [$"{Data}/Repositories/V4/SensorGlucoseRepository.cs: SensorGlucoseRepository.GetStreamSeriesAsync"] =
-            "serves each recent reading with its group primary, so the copies of one reading are one point of the series",
-        [$"{Data}/Repositories/V4/SensorGlucoseRepository.cs: SensorGlucoseRepository.GetHiddenAsync"] =
-            "serves the hidden copies with their group primary, which alert replay needs to apply the same predecessor rule",
         [$"{Data}/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetLatestOfAnyTypeAsync"] =
             "serves the survivor of each matching event, so a change whose survivor is of another kind, an insulin change a person recorded for an inferred reservoir change, is still the latest",
         [$"{Data}/Repositories/V4/DeviceEventRepository.cs: DeviceEventRepository.GetLatestByEventTypesAsync"] =
@@ -144,7 +138,7 @@ public partial class DuplicateFlagWriterGuardTests
     [InlineData("class C { string Sql => \"DELETE FROM linked_records WHERE record_id = @id\"; }", false)]
     [InlineData("class C { object M(List<LinkedRecord> all) => new Response { LinkedRecords = all }; }", false)]
     [InlineData("class C { object M(Db db) => db.Notes.Where(n => !n.IsDuplicate); }", false)]
-    [InlineData("class C { object M(Db db) => DuplicateGroupPrimaries.SurvivorsOf(db, RecordType.DeviceEvent, db.DeviceEvents); }", true)]
+    [InlineData("class C { object M(Db db) => DuplicateGroupPrimaries.ReadSurvivorsAsync(db, RecordType.DeviceEvent, db.DeviceEvents, read, ct); }", true)]
     [InlineData("class C { object M(Db db) => DuplicateGroupPrimaries.SurvivorsAsync(db, RecordType.DeviceEvent, ids, ct); }", false)]
     public void RecognisesARead(string source, bool read) =>
         Reads(CSharpSyntaxTree.ParseText(source)).Any().Should().Be(read);
@@ -155,7 +149,7 @@ public partial class DuplicateFlagWriterGuardTests
         {
             if (node is MemberAccessExpressionSyntax { Name: IdentifierNameSyntax { Identifier.ValueText: "LinkedRecords" } }
                 || (node is GenericNameSyntax generic && IsLinkSetName(generic))
-                || node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "SurvivorsOf" } })
+                || node is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ReadSurvivorsAsync" } })
                 yield return node;
         }
 

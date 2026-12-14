@@ -266,7 +266,12 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
     {
         await using var store = await OpenAsync();
         var grant = Guid.NewGuid();
-        var actor = new GrantActor(grant);
+        var actor = new TestAuditActor
+        {
+            TokenId = grant,
+            AuthType = nameof(Nocturne.Core.Models.Authorization.AuthType.DirectGrant),
+            Endpoint = "POST /api/v1/devicestatus",
+        };
         store.Context.AttributedTo(actor);
         var reports = new SensorStateReportRepository(store.Factory, actor, NullLogger<SensorStateReportRepository>.Instance);
 
@@ -723,21 +728,8 @@ public class DeviceStatusBatchReadsTests(RlsCompletenessFixture fx)
         await conn.PinTenantAsync(tenant);
 
         var recorder = new StatementRecorder();
-        var context = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(conn)
-            .AddInterceptors(recorder)
-            .Options) { TenantId = tenant };
+        var context = TestContexts.ContextOver(conn, tenant, recorder);
         return new Store(conn, context, recorder);
-    }
-
-    private sealed record GrantActor(Guid? TokenId) : IAuditContext
-    {
-        public Guid? SubjectId => null;
-        public string? SubjectName => null;
-        public string? AuthType => nameof(Nocturne.Core.Models.Authorization.AuthType.DirectGrant);
-        public string? IpAddress => null;
-        public string? TraceId => null;
-        public string? Endpoint => "POST /api/v1/devicestatus";
     }
 
     private sealed class Store(NpgsqlConnection connection, NocturneDbContext context, StatementRecorder recorder) : IAsyncDisposable
