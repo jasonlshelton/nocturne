@@ -5,6 +5,7 @@ title: Connecting your app
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
   import OAuthScopeTable from '#lib/components/docs/OAuthScopeTable.svelte';
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
 </script>
 
 # Connecting your app to Nocturne
@@ -33,7 +34,7 @@ your app registers itself by calling a single endpoint.
 
 ```typescript
 const response = await fetch(
-  "https://your-nocturne-instance.com/api/oauth/register",
+  "https://nocturne.example.com/api/oauth/register",
   {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -126,10 +127,13 @@ const params = new URLSearchParams({
 });
 
 window.location.href =
-  `https://your-nocturne-instance.com/api/oauth/authorize?${params}`;
+  `https://nocturne.example.com/api/oauth/authorize?${params}`;
 ```
 
 The user will see a consent screen showing your app name and the requested scopes.
+
+<Screenshot id="oauth-consent" />
+
 If they approve, Nocturne redirects back to your `redirect_uri` with an authorization code:
 
 ```
@@ -152,7 +156,7 @@ const code = new URL(callbackUrl).searchParams.get("code");
 const codeVerifier = sessionStorage.getItem("pkce_code_verifier");
 
 const tokenResponse = await fetch(
-  "https://your-nocturne-instance.com/api/oauth/token",
+  "https://nocturne.example.com/api/oauth/token",
   {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -170,7 +174,7 @@ const tokens = await tokenResponse.json();
 // {
 //   "access_token": "eyJhbGciOiJIUzI1NiIs...",
 //   "token_type": "Bearer",
-//   "expires_in": 3600,
+//   "expires_in": 900,
 //   "refresh_token": "dGhpcyBpcyBhIHJlZnJl...",
 //   "scope": "glucose.read treatments.read"
 // }
@@ -194,7 +198,7 @@ Use the access token as a Bearer token in the `Authorization` header:
 
 ```typescript
 const response = await fetch(
-  "https://your-nocturne-instance.com/api/v4/glucose/sensor?limit=10",
+  "https://nocturne.example.com/api/v4/glucose/sensor?limit=10",
   {
     headers: {
       Authorization: `Bearer ${tokens.access_token}`,
@@ -208,7 +212,7 @@ const { data, pagination } = await response.json();
 //     {
 //       "id": "01966c3a-...",
 //       "timestamp": "2026-06-25T12:30:00Z",
-//       "mills": 1713100800000,
+//       "mills": 1782390600000,
 //       "mgdl": 142,
 //       "mmol": 7.88,
 //       "direction": "Flat",
@@ -234,7 +238,7 @@ expires, use the refresh token to get a new pair:
 
 ```typescript
 const refreshResponse = await fetch(
-  "https://your-nocturne-instance.com/api/oauth/token",
+  "https://nocturne.example.com/api/oauth/token",
   {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -264,7 +268,7 @@ const newTokens = await refreshResponse.json();
 When the user signs out or disconnects your app, revoke the token:
 
 ```typescript
-await fetch("https://your-nocturne-instance.com/api/oauth/revoke", {
+await fetch("https://nocturne.example.com/api/oauth/revoke", {
   method: "POST",
   headers: { "Content-Type": "application/x-www-form-urlencoded" },
   body: new URLSearchParams({
@@ -288,6 +292,6 @@ A `readwrite` scope always implies `read`. You do not need to request both.
 
   <code>health.read</code> and <code>health.readwrite</code> are convenience aliases.
   When you request one, the consent screen shows the individual scopes it expands to:
-  glucose, treatments, devices, therapy, heart rate, step count, and food.
+  glucose, treatments, devices, therapy, heart rate, step count, sleep, and food.
 
 </Callout>
