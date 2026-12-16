@@ -197,8 +197,9 @@ public class ProfileProjectionService : IProfileProjectionService
     /// document is stamped in (cursor, horizon] and the read resumes from the horizon. A deleted
     /// settings row re-sends its document's live stores at the delete's stamp, since the client knows
     /// the document by one identifier, or, when no store of it is live, a deleted document with
-    /// <c>isValid: false</c>. A schedule row, live or deleted, only leads to the live settings that
-    /// own it.
+    /// <c>isValid: false</c>. A schedule row, live or deleted, leads to the live settings that
+    /// own it (<see cref="ScheduleOwnership"/>), and a deleted one re-sends only the document it
+    /// belonged to, at its stamp.
     /// <para>
     /// A row written on its own through the V4 API also serves stores read from other documents
     /// (<see cref="JoinedStoresAsync"/>), and is stamped by those rows and their schedules too, and
@@ -213,11 +214,11 @@ public class ProfileProjectionService : IProfileProjectionService
     /// through, so one stamped past the horizon is found again by the read that resumes from it.
     /// </para>
     /// <para>
-    /// Two writes are not followed: a PUT moving a row to another time re-sends the documents joining
-    /// it at its new time, not those that joined it at its old one; and an upload of several rows
-    /// after the newest re-sends only the row just before the new newest, not the document that was
-    /// newest before the upload, whose default and stores change when a legacy document recording
-    /// another default lies between it and the IsDefault row.
+    /// A row moved to another time is found at its new one, and the documents that depended on it at
+    /// its old one are stamped by the move (<see cref="ProfileMoveStamper"/>). An upload of several
+    /// rows after the newest re-sends the document that was the newest before it when its default as
+    /// the newest differs from the one it reads now, through the dependents of the row written just
+    /// after it (<see cref="ProfileStoreTimeline.DependentsOf"/>).
     /// </para>
     /// </remarks>
     public async Task<ModifiedSincePage<Profile>> GetProfilesModifiedSinceAsync(
@@ -247,6 +248,10 @@ public class ProfileProjectionService : IProfileProjectionService
             ];
 
             var owners = await OwnersAsync(schedules, ct);
+            List<IV4Record> deletedSchedules =
+            [
+                .. Deleted(basal), .. Deleted(carbRatio), .. Deleted(sensitivity), .. Deleted(targetRange),
+            ];
             var candidates = new Dictionary<Guid, HistoryRecord<TherapySettings>>();
             foreach (var settings in settingsPage)
                 candidates.TryAdd(settings.Record.Id, settings);
@@ -277,6 +282,8 @@ public class ProfileProjectionService : IProfileProjectionService
                 if (liveRows.TryGetValue(key, out var live) && live.Count > 0)
                 {
                     var resentAt = own.Where(c => c.Deleted).Select(c => (long?)Stamp(c.Record))
+                        .Concat(deletedSchedules.Where(s => live.Any(row => ScheduleOwnership.Pairs(row, s)))
+                            .Select(s => (long?)Stamp(s)))
                         .Append(resent.TryGetValue(key, out var stamp) ? (long?)stamp : null)
                         .Max();
                     documents.Add((key, live, true, resentAt));
@@ -360,6 +367,10 @@ public class ProfileProjectionService : IProfileProjectionService
 
         return resent;
     }
+
+    private static IEnumerable<IV4Record> Deleted<T>(IReadOnlyList<HistoryRecord<T>> page)
+        where T : IV4Record =>
+        page.Where(r => r.Deleted).Select(r => (IV4Record)r.Record);
 
     private static IReadOnlyList<IV4Record> Records<T>(IReadOnlyList<HistoryRecord<T>> page)
         where T : IV4Record =>
@@ -652,9 +663,7 @@ public class ProfileProjectionService : IProfileProjectionService
         }
 
         var id = TherapySettings.DocumentIdOf(head);
-        var defaultProfile = timeline.DocumentDefaultOf(id) is { } inForce && store.ContainsKey(inForce)
-            ? inForce
-            : ProfileStoreTimeline.From(rows.Select(StoreRow).ToList()).DocumentDefaultOf(id)!;
+        var defaultProfile = ServedDefaultProfile(id, rows, store, timeline);
 
         var profile = new Profile
         {
@@ -688,6 +697,29 @@ public class ProfileProjectionService : IProfileProjectionService
 
         profile.SrvModified = Math.Max(profile.SrvModified ?? long.MinValue, remoteControl.ChangedAt.ToMills());
         return profile;
+    }
+
+    /// <summary>
+    /// The <c>defaultProfile</c> a document is served with: the one it was stored with when that names
+    /// no store it holds, as Nightscout serves a document as stored, unless the tenant has since chosen a
+    /// default. Otherwise the store in force. That store, read by the therapy resolvers, is a separate
+    /// choice (<see cref="ProfileStoreTimeline"/>) and never reads this value.
+    /// </summary>
+    private static string ServedDefaultProfile(
+        string id,
+        IReadOnlyList<TherapySettings> rows,
+        Dictionary<string, ProfileData> store,
+        ProfileStoreTimeline timeline)
+    {
+        var own = ProfileStoreTimeline.From(rows.Select(StoreRow).ToList());
+        var read = timeline.Contains(id) ? timeline : own;
+        var stored = rows.Where(r => r.LegacyId is not null).Select(r => r.DocumentDefaultProfile).FirstOrDefault(d => d is not null);
+        if (stored is not null && !store.ContainsKey(stored) && !read.DocumentDefaultIsChosen(id))
+            return stored;
+
+        return read.DocumentDefaultOf(id) is { } inForce && store.ContainsKey(inForce)
+            ? inForce
+            : own.DocumentDefaultOf(id)!;
     }
 
     private static ProfileStoreRow StoreRow(TherapySettings settings) =>
@@ -749,10 +781,9 @@ public class ProfileProjectionService : IProfileProjectionService
     /// group shares. At most one query per rule, whatever the number of rows.
     /// </summary>
     /// <remarks>
-    /// The store name is compared as a column rather than read off the legacy id: a profile name may
-    /// itself contain a colon, so the <c>"{profileId}:{storeName}"</c> composite is not unambiguously
-    /// parseable. Without the legacy-id step a schedule the correlation id does not reach (the
-    /// siblings are written in separate transactions, so a group can be read mid-convergence) leaves
+    /// The pairing rule is <see cref="ScheduleOwnership"/>. Without the legacy-id step a schedule the
+    /// correlation id does not reach (the siblings are written in separate transactions, so a group
+    /// can be read mid-convergence) leaves
     /// an AID consumer of v1/v3 profile with an empty basal schedule rather than an error.
     /// </remarks>
     private static async Task<Dictionary<TherapySettings, TRecord>> SchedulesForAsync<TRecord>(
@@ -773,7 +804,7 @@ public class ProfileProjectionService : IProfileProjectionService
         foreach (var settings in rows)
         {
             var schedule = settings.CorrelationId is { } correlationId
-                ? correlated[correlationId].FirstOrDefault(s => s.ProfileName == settings.ProfileName)
+                ? correlated[correlationId].FirstOrDefault(s => ScheduleOwnership.PairsByKey(settings, s))
                 : newest.GetValueOrDefault(settings.ProfileName);
 
             if (schedule is not null)
@@ -792,7 +823,7 @@ public class ProfileProjectionService : IProfileProjectionService
         foreach (var settings in unmatched)
         {
             if (byLegacyId.TryGetValue(settings.LegacyId!, out var candidate)
-                && candidate.ProfileName == settings.ProfileName)
+                && ScheduleOwnership.PairsByLegacyId(settings, candidate))
                 found[settings] = candidate;
         }
 

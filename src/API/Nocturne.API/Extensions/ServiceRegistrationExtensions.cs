@@ -869,15 +869,15 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<LastUsedClaims>();
 
         // Auth handlers (executed in priority order, lowest first)
-        services.AddSingleton<IAuthHandler, PlatformAccessCookieHandler>(); // Priority 40
-        services.AddSingleton<IAuthHandler, SessionCookieHandler>(); // Priority 50
-        services.AddSingleton<IAuthHandler, GuestSessionHandler>(); // Priority 52
+        services.AddSingleton<IAuthHandler, PlatformAccessCookieHandler>();
+        services.AddSingleton<IAuthHandler, SessionCookieHandler>();
+        services.AddSingleton<IAuthHandler, GuestSessionHandler>();
         services.AddSingleton<GuestSessionHandler>(); // For direct cookie-setting use
-        services.AddSingleton<IAuthHandler, InstanceKeyHandler>(); // Priority 55
-        services.AddSingleton<IAuthHandler, OAuthAccessTokenHandler>(); // Priority 150
-        services.AddSingleton<IAuthHandler, DirectGrantTokenHandler>(); // Priority 150
-        services.AddSingleton<IAuthHandler, SessionBearerHandler>(); // Priority 200
-        services.AddSingleton<IAuthHandler, ApiKeyHandler>(); // Priority 400
+        services.AddSingleton<IAuthHandler, InstanceKeyHandler>();
+        services.AddSingleton<IAuthHandler, OAuthAccessTokenHandler>();
+        services.AddSingleton<IAuthHandler, DirectGrantTokenHandler>();
+        services.AddSingleton<IAuthHandler, SessionBearerHandler>();
+        services.AddSingleton<IAuthHandler, ApiKeyHandler>();
 
         // OIDC provider discovery HTTP client. The issuer URL is tenant configuration, and the
         // unsaved-provider test button hands the caller the status of whatever it reached. Redirects
@@ -998,6 +998,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IActiveProfileResolver, ActiveProfileResolver>();
         services.AddScoped<ProfileVersionCache>();
         services.AddScoped<ProfileStoreTimelineSource>();
+        services.AddScoped<IProfileMoveStamper, ProfileMoveStamper>();
         services.AddScoped<IBasalRateResolver, BasalRateResolver>();
         services.AddScoped<IBasalSegmentService, BasalSegmentService>();
         services.AddScoped<IActiveProfileSchedulesService, ActiveProfileSchedulesService>();
@@ -1044,6 +1045,7 @@ public static class ServiceRegistrationExtensions
         });
         services.AddScoped<IHeartRateService, HeartRateService>();
         services.AddScoped<IBodyWeightService, BodyWeightService>();
+        services.AddScoped<IFluidIntakeService, FluidIntakeService>();
         services.AddScoped<IStepCountService, StepCountService>();
 
         services.AddScoped<ILegacyFallbackService, LegacyFallbackService>();
@@ -1254,6 +1256,7 @@ public static class ServiceRegistrationExtensions
         // In-app notifications
         services.AddScoped<IInAppNotificationService, InAppNotificationService>();
         services.AddScoped<INotificationBell, NotificationBell>();
+        services.AddScoped<NotificationActionHandlerTable>();
         services.AddScoped<NotificationActionAccess>();
         services.AddScheduledJob<NotificationResolutionJob>();
         services.AddScheduledJob<NotificationCleanupJob>();

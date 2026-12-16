@@ -36,9 +36,6 @@ const NOT_SHOWN =
  * number as it moves copy, and deletes the entry at zero.
  */
 const ALLOWED: Record<string, [reason: string, hits: number]> = {
-  "lib/api/pills-processor.ts": [LABEL_MODULES, 1],
-  "lib/api/predictions-messages.ts": [LABEL_MODULES, 1],
-  "lib/api/ui-settings-messages.ts": [LABEL_MODULES, 1],
   "lib/audio/alarm-sounds.ts": [NOT_SHOWN, 2],
   "lib/components/account/totp-errors.ts": [LABEL_MODULES, 8],
   "lib/components/admin/lockout-override.ts": [LABEL_MODULES, 1],
@@ -51,7 +48,6 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "lib/components/therapy-timeline/timeline-format.ts": [LABEL_MODULES, 1],
   "lib/constants/entry-categories.ts": [LABEL_MODULES, 3],
   "lib/constants/nightscout-event-types.ts": [LABEL_MODULES, 18],
-  "lib/utils/data-source-display.ts": [LABEL_MODULES, 7],
   "lib/utils/notification-labels.ts": [LABEL_MODULES, 42],
   "lib/utils/platform-categories.ts": [LABEL_MODULES, 2],
   "hooks.client.ts": [SERVER_SENTENCES, 1],
@@ -69,7 +65,6 @@ const ALLOWED: Record<string, [reason: string, hits: number]> = {
   "routes/(authenticated)/oauth/oauth.remote.ts": [SERVER_SENTENCES, 11],
   "routes/(authenticated)/reports/day-in-review/data.remote.ts": [SERVER_SENTENCES, 2],
   "routes/(authenticated)/reports/treatments/data.remote.ts": [SERVER_SENTENCES, 3],
-  "routes/(authenticated)/settings/current-tenant.remote.ts": [SERVER_SENTENCES, 1],
   "routes/(authenticated)/settings/integrations/discord/discord.remote.ts": [SERVER_SENTENCES, 2],
   "routes/(unauthenticated)/auth/auth.remote.ts": [SERVER_SENTENCES, 6],
   "routes/(unauthenticated)/auth/bot/bot.remote.ts": [SERVER_SENTENCES, 2],
