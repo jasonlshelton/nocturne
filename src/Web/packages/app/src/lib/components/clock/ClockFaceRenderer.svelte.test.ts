@@ -20,13 +20,10 @@ import Harness from "./ClockFaceRendererHarness.test.svelte";
 
 const served = vi.hoisted(() => ({ options: undefined as ChartOptionsDto | undefined }));
 
-vi.mock("#lib/api/generated/metadatas.generated.remote.js", () => ({
-  getChartOptions: () => ({
-    get current() {
-      return served.options;
-    },
-  }),
-}));
+vi.mock("#lib/api/generated/metadatas.generated.remote.js", async () => {
+  const { remoteQuery } = await import("#lib/test-stubs/remote-resource.js");
+  return { getChartOptions: () => remoteQuery(() => served.options) };
+});
 
 /** Defaults no web constant holds, so a face that reads them read them from the API. */
 const SERVED_HOURS = 5;
@@ -67,7 +64,6 @@ const withChart: ClockFaceDataSource = {
     maxIob: 0,
     minIob: 0,
     maxCob: 0,
-    thresholds: { glucoseYMax: 400 },
     glucoseData: Array.from({ length: 12 }, (_, i) => ({
       time: Date.now() - (12 - i) * 5 * 60_000,
       sgv: 100 + i * 5,

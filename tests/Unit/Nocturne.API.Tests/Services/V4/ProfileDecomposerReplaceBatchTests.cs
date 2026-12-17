@@ -5,6 +5,7 @@ using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Profiles;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -46,6 +47,14 @@ public class ProfileDecomposerReplaceBatchTests
         _settings
             .Setup(r => r.GetDeletedLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<string>());
+        _settings
+            .Setup(r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> ids, CancellationToken _) =>
+            {
+                var refused = ids.Where(_refused.Contains).ToHashSet(StringComparer.Ordinal);
+                // Every id asked for is held, so a refusal that reads Held instead of DeletedByUser refuses them all.
+                return new HeldLegacyIds(ids.ToHashSet(StringComparer.Ordinal), refused);
+            });
         _settings.Setup(r => r.GetDefaultsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         Upserting<ITherapySettingsRepository, TherapySettings>(_settings);
         Upserting<IBasalScheduleRepository, BasalSchedule>(_basal);
@@ -204,6 +213,30 @@ public class ProfileDecomposerReplaceBatchTests
             [Document(("Weekday", 1.0), ("Weekend", 0.8))], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
 
         VerifyDeleted("Old name", Times.Never());
+    }
+
+    [Fact]
+    public async Task AReplaceOfAWhollyRefusedNewestDocument_LeavesTheStoredDefault()
+    {
+        _refused = [$"{Id}:Weekday"];
+
+        await Decomposer().ReplaceBatchAsync(
+            [Document(("Weekday", 1.0))], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        _settings.Verify(r => r.SetDefaultAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ADocumentWhoseStoresAreAllLive_AsksNoRepositoryWhichAUserDeleted()
+    {
+        Holds("Weekday");
+
+        await Decomposer().ReplaceBatchAsync(
+            [Document(("Weekday", 1.0))], WriteOrigin.Live, RemoteControlStamp.DocumentTime);
+
+        _settings.Verify(
+            r => r.GetHeldLegacyIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]
