@@ -357,6 +357,32 @@ public interface ISubjectRepository
     Task<bool> TouchOidcIdentityAsync(Guid identityId, DateTime now, string? email, OidcAccountName? accountName, CancellationToken ct);
 
     /// <summary>
+    /// Records the address the provider now asserts for identity <paramref name="identityId"/>,
+    /// outside a sign-in. False when there is no such identity.
+    /// </summary>
+    Task<bool> SetOidcIdentityEmailAsync(Guid identityId, string email, CancellationToken ct);
+
+    /// <summary>
+    /// Keeps <paramref name="tokenEncrypted"/> as the provider refresh token of the identity
+    /// <paramref name="oidcSubjectId"/> at <paramref name="issuer"/>, replacing an earlier one;
+    /// null drops it. False when no such identity is linked.
+    /// </summary>
+    Task<bool> SetProviderRefreshTokenAsync(string oidcSubjectId, string issuer, byte[]? tokenEncrypted, CancellationToken ct);
+
+    /// <summary>
+    /// The provider refresh tokens kept on the subject's identities, or only on
+    /// <paramref name="identityId"/> when it is given.
+    /// </summary>
+    Task<IReadOnlyList<KeptProviderRefreshToken>> GetProviderRefreshTokensAsync(Guid subjectId, Guid? identityId, CancellationToken ct);
+
+    /// <summary>
+    /// Removes identity <paramref name="identityId"/> whatever factors its subject is left with,
+    /// for an identity the provider says can never sign in again. A removal the subject asks for
+    /// goes through <see cref="TryRemoveFactorAsync"/>. False when there is no such identity.
+    /// </summary>
+    Task<bool> RemoveDeadOidcIdentityAsync(Guid identityId, CancellationToken ct);
+
+    /// <summary>
     /// How many primary sign-in factors the subject holds: passkeys plus OIDC identities whose
     /// provider exists and is enabled.
     /// </summary>
@@ -365,15 +391,34 @@ public interface ISubjectRepository
     /// <summary>
     /// Removes <paramref name="factor"/> from the subject unless it is the last one
     /// <see cref="CountPrimaryAuthFactorsAsync"/> would count. The check and the delete run in one
-    /// serializable transaction, so two concurrent removals cannot both pass the check.
+    /// transaction that holds the subject's row, so two concurrent removals cannot both pass the check.
     /// </summary>
+    /// <remarks>
+    /// Also refuses, for a tenant owner, a removal of either kind that would leave no passkey, no working
+    /// identity of another provider and a Nocturne Relay identity of the relay's current client id, enabled
+    /// or not (<see cref="FactorRemovalResult.OwnerPasskeyRequired"/>).
+    /// </remarks>
     Task<FactorRemovalResult> TryRemoveFactorAsync(Guid subjectId, SignInFactor factor, CancellationToken ct);
+
+    /// <summary>What the Nocturne Relay passkey rule asks of the subject now.</summary>
+    Task<RelayPasskeyStanding> GetRelayPasskeyStandingAsync(Guid subjectId, CancellationToken ct);
 
     /// <summary>
     /// How many subjects holding a working identity at <paramref name="providerId"/>, on any tenant,
     /// would be unable to sign in if that provider went away (<c>OrphanedSubjectFilter</c>).
     /// </summary>
+    /// <remarks>
+    /// For the Nocturne Relay row it also counts relay identities of the row's current client id while
+    /// the row is disabled, since they work again when relay sign-in comes back on.
+    /// </remarks>
     Task<int> CountStrandedByProviderAsync(Guid providerId, CancellationToken ct);
+
+    /// <summary>
+    /// How many subjects holding a working identity at <paramref name="providerId"/>, on any tenant,
+    /// would sign in only through Nocturne Relay if that provider went away: no passkey, no other
+    /// working identity but relay identities, and at least one of those.
+    /// </summary>
+    Task<int> CountLeftOnRelayByProviderAsync(Guid providerId, CancellationToken ct);
 
     /// <summary>
     /// Whether any member of <paramref name="tenantId"/> holds a passkey or an identity at any

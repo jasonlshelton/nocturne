@@ -36,6 +36,9 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
 
     public Task<RelayRegistration> ReadAsync(CancellationToken ct) => Task.FromResult(Current);
 
+    /// <summary>What the summary reads as <see cref="RelayRegistrationSummary.DiscordWithdrawn"/>.</summary>
+    public bool DiscordWithdrawn { get; set; }
+
     public Task<RelayRegistrationSummary> ReadSummaryAsync(CancellationToken ct)
     {
         lock (_lock)
@@ -47,6 +50,8 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
                     new RelaySocketRecord(_report, _leaseUntil, _sendFailures, _sendFailedAt), _outageSince)
                 {
                     RelayPlatforms = RelayPlatformList.Read(_relayPlatforms),
+                    DiscordWithdrawn = DiscordWithdrawn,
+                    Origin = r.Origin,
                 }
                 : RelayRegistrationSummary.None);
         }
@@ -126,7 +131,10 @@ internal sealed class InMemoryRelayRegistrationStore : IRelayRegistrationStore
                 return Task.FromResult(false);
 
             _registration = new RelayRegistration(
-                instanceId, pending.Key, now, null, entitlementToken, entitlementToken is null ? null : now, null);
+                instanceId, pending.Key, now, null, entitlementToken, entitlementToken is null ? null : now, null)
+            {
+                Origin = pending.Origin,
+            };
             _sendFailures = 0;
             _sendFailedAt = null;
             _relayPlatforms = null;

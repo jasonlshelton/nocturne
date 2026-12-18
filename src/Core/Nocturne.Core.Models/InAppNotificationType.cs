@@ -52,6 +52,9 @@ public enum InAppNotificationType
     [EnumMember(Value = "system.instance_key_changed_platform"), JsonStringEnumMemberName("system.instance_key_changed_platform")]
     SystemInstanceKeyChangedPlatform,
 
+    [EnumMember(Value = "system.key_ring_unencrypted"), JsonStringEnumMemberName("system.key_ring_unencrypted")]
+    SystemKeyRingUnencrypted,
+
     /// <summary>The notice that Nocturne Relay, and every alert sent through it, stops soon. Sent to owners and platform admins.</summary>
     [EnumMember(Value = "system.relay_ending"), JsonStringEnumMemberName("system.relay_ending")]
     SystemRelayEnding,
@@ -62,6 +65,13 @@ public enum InAppNotificationType
     /// </summary>
     [EnumMember(Value = "system.relay_outage"), JsonStringEnumMemberName("system.relay_outage")]
     SystemRelayOutage,
+
+    /// <summary>
+    /// The notice that Nocturne Relay holds no link for a member's Discord account, so their Discord
+    /// alerts fall back. Sent to that member; its metadata holds the code to type after <c>/connect</c>.
+    /// </summary>
+    [EnumMember(Value = "system.relay_discord_not_linked"), JsonStringEnumMemberName("system.relay_discord_not_linked")]
+    SystemRelayDiscordNotLinked,
 
     [EnumMember(Value = "data.rejected_uploads"), JsonStringEnumMemberName("data.rejected_uploads")]
     DataRejectedUploads,

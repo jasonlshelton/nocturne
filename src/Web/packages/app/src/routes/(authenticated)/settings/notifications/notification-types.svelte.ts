@@ -87,6 +87,11 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       description:
         "Nocturne Relay stopped or started to send alerts again. While it does not send them, alerts go to the fallback channels.",
     },
+    [InAppNotificationType.SystemRelayDiscordNotLinked]: {
+      name: "Discord alerts do not arrive",
+      description:
+        "Nocturne Relay has no link for your Discord account, so your Discord alerts go to the fallback channels.",
+    },
     [InAppNotificationType.SystemInstanceKeyChanged]: {
       name: "Secrets to enter again",
       description: "Nocturne cannot read some saved secrets of this site.",
@@ -94,6 +99,11 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
     [InAppNotificationType.SystemInstanceKeyChangedPlatform]: {
       name: "Platform credentials to enter again",
       description: "Nocturne cannot read some saved credentials of this server.",
+    },
+    [InAppNotificationType.SystemKeyRingUnencrypted]: {
+      name: "Server keys not encrypted",
+      description:
+        "The keys that protect secrets on this server are not encrypted in the database.",
     },
     [InAppNotificationType.DataRejectedUploads]: {
       name: "Uploads not stored",

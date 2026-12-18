@@ -23,7 +23,11 @@ public sealed record RelayPendingConnectState(
     DateTimeOffset ExpiresAt,
     int IntervalSeconds,
     DateTimeOffset NextPollAt,
-    string? ReplacesInstanceId);
+    string? ReplacesInstanceId)
+{
+    /// <summary>The public origin of the apex the connect registers this instance by.</summary>
+    public string? Origin { get; init; }
+}
 
 /// <summary>
 /// This instance's registration with the relay as stored, with its keys readable.
@@ -40,6 +44,12 @@ public sealed record RelayRegistration(
     RelayProblem? Problem)
 {
     public static readonly RelayRegistration None = new(null, null, null, null, null, null, null);
+
+    /// <summary>
+    /// The public origin of the apex the relay registered this instance by. Null for a registration
+    /// approved before it was stored.
+    /// </summary>
+    public string? Origin { get; init; }
 
     public bool IsConnected => InstanceId is not null && Key is not null;
 
@@ -71,7 +81,20 @@ public sealed record RelayRegistrationSummary(
     /// </summary>
     public IReadOnlySet<string>? RelayPlatforms { get; init; }
 
+    /// <summary>
+    /// Whether the relay offered Discord and its latest hello did not (<see cref="RelayDiscordRecord.Withdrawn"/>):
+    /// Discord counts as a failing transport, so its channels fall back until the relay offers it
+    /// again or an admin gives the bot a Discord of its own or turns Discord off.
+    /// </summary>
+    public bool DiscordWithdrawn { get; init; }
+
+    /// <summary>The reason of the failing Discord transport while <see cref="DiscordWithdrawn"/>.</summary>
+    public const string DiscordWithdrawnReason = "withdrawn";
+
     public static readonly RelayRegistrationSummary None = new(null, null, null, null, null);
+
+    /// <inheritdoc cref="RelayRegistration.Origin"/>
+    public string? Origin { get; init; }
 
     public bool IsConnected => InstanceId is not null && KeyThumbprint is not null;
 }
@@ -190,7 +213,10 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
             pending = new RelayPendingConnectState(
                 readablePendingKey, deviceCode, userCode, uri,
                 row.PendingVerificationUriComplete, Utc(expiresAt), interval, Utc(nextPoll),
-                row.LastError == ProblemCode(RelayProblem.KeyRefused) ? null : row.InstanceId);
+                row.LastError == ProblemCode(RelayProblem.KeyRefused) ? null : row.InstanceId)
+            {
+                Origin = row.PendingOrigin,
+            };
         }
 
         return new RelayRegistration(
@@ -200,7 +226,10 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
             pending,
             row.EntitlementToken,
             row.EntitlementFetchedAt is { } fetchedAt ? Utc(fetchedAt) : null,
-            problem);
+            problem)
+        {
+            Origin = row.Origin,
+        };
     }
 
     public async Task<RelayRegistrationSummary> ReadSummaryAsync(CancellationToken ct)
@@ -225,6 +254,8 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
                 r.SendFailedAt,
                 r.RelayPlatforms,
                 r.OutageSince,
+                r.Origin,
+                DiscordWithdrawn = r.DiscordApplicationId != null && r.DiscordConnectCode == null,
             })
             .SingleOrDefaultAsync(ct);
         if (row is null)
@@ -246,6 +277,8 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
             Utc(row.OutageSince))
         {
             RelayPlatforms = RelayPlatformList.Read(row.RelayPlatforms),
+            DiscordWithdrawn = row.DiscordWithdrawn,
+            Origin = row.Origin,
         };
     }
 
@@ -268,6 +301,7 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
         row.PendingExpiresAt = pending.ExpiresAt.UtcDateTime;
         row.PendingIntervalSeconds = pending.IntervalSeconds;
         row.PendingNextPollAt = pending.NextPollAt.UtcDateTime;
+        row.PendingOrigin = pending.Origin;
         row.LastError = row.LastError == ProblemCode(RelayProblem.KeyRefused) ? row.LastError : null;
         await db.SaveChangesAsync(ct);
     }
@@ -294,9 +328,13 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
                 .SetProperty(r => r.PublicJwk, r => r.PendingPublicJwk)
                 .SetProperty(r => r.ProtectedPrivateKey, r => r.PendingProtectedPrivateKey)
                 .SetProperty(r => r.ConnectedAt, now.UtcDateTime)
+                .SetProperty(r => r.Origin, r => r.PendingOrigin)
+                .SetProperty(r => r.PendingOrigin, (string?)null)
                 .SetProperty(r => r.SendFailures, 0)
                 .SetProperty(r => r.SendFailedAt, (DateTime?)null)
                 .SetProperty(r => r.RelayPlatforms, (string?)null)
+                .SetProperty(r => r.DiscordApplicationId, r => r.InstanceId == instanceId ? r.DiscordApplicationId : null)
+                .SetProperty(r => r.DiscordConnectCode, r => r.InstanceId == instanceId ? r.DiscordConnectCode : null)
                 .SetProperty(r => r.EntitlementToken, entitlementToken)
                 .SetProperty(r => r.EntitlementFetchedAt, fetchedAt)
                 .SetProperty(r => r.LastError, (string?)null)
@@ -321,6 +359,7 @@ public sealed class RelayRegistrationStore(INocturneDbContextFactory contexts, I
             .Where(r => r.Id == Id && r.PendingDeviceCode == deviceCode)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.LastError, r => code ?? r.LastError)
+                .SetProperty(r => r.PendingOrigin, (string?)null)
                 .SetProperty(r => r.PendingPublicJwk, (string?)null)
                 .SetProperty(r => r.PendingProtectedPrivateKey, (byte[]?)null)
                 .SetProperty(r => r.PendingDeviceCode, (string?)null)

@@ -4,9 +4,21 @@ namespace Nocturne.Core.Models.Authorization;
 /// <seealso cref="OidcDiscoveryDocument"/>
 public class OidcProvider
 {
+    /// <summary>
+    /// The stored <c>provider_type</c> of the one row Nocturne Relay signs in through. Neither an
+    /// administrator nor configuration can write it: both write a <see cref="OidcProviderType"/>.
+    /// </summary>
+    public const string NocturneRelayType = "nocturne-relay";
+
     public Guid Id { get; set; }
 
     public string Name { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Nocturne Relay's sign-in broker: an OpenID provider this instance is a client of by its relay
+    /// registration, not by anything an administrator set (<see cref="NocturneRelayType"/>).
+    /// </summary>
+    public bool IsNocturneRelay { get; set; }
 
     /// <summary>
     /// The authentication protocol this provider speaks. Defaults to standards-compliant OIDC;
@@ -19,6 +31,12 @@ public class OidcProvider
     /// <see cref="ProviderType"/> is <see cref="OidcProviderType.OAuth2"/>; ignored for OIDC.
     /// </summary>
     public OAuth2ProviderSettings? OAuth2 { get; set; }
+
+    /// <summary>
+    /// The values the client secret is signed with. Required when <see cref="ProviderType"/> is
+    /// <see cref="OidcProviderType.Apple"/>, whose <see cref="ClientSecret"/> is the <c>.p8</c> key.
+    /// </summary>
+    public AppleProviderSettings? Apple { get; set; }
 
     /// <summary>
     /// Issuer URL. For OIDC this is the discovery base; for OAuth2 it is the stable identity

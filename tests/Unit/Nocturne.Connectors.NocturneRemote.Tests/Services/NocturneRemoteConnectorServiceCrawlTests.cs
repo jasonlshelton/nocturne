@@ -12,6 +12,7 @@ using Nocturne.Connectors.NocturneRemote.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -1767,10 +1768,10 @@ public class NocturneRemoteConnectorServiceCrawlTests
             CancellationToken.None);
 
         result.Success.Should().BeFalse();
-        result.Message.Should().Be("Authentication failed");
+        result.Reason.Should().Be(ConnectorSyncReason.SignInSecretRefused, "a 401 proves the remote refused the token");
         handler.Requests.Should().ContainSingle("the auth probe has one attempt and a 401 ends the run");
         result.Errors.Should().ContainSingle()
-            .Which.Should().Be($"Authentication failed for {DataSources.NocturneRemoteConnector}");
+            .Which.Should().Be($"Sign-in failed: {ConnectorSyncReason.SignInSecretRefused}");
         handler.Requests.Should().NotContain(url => url.Contains(NocturneRemoteConstants.Boluses),
             "a rejected credential fails the run before the enabled types are reached");
     }
@@ -2087,9 +2088,10 @@ public class NocturneRemoteConnectorServiceCrawlTests
             treatments
                 .Setup(p => p.PublishTempBasalsAsync(
                     It.IsAny<IEnumerable<TempBasal>>(), It.IsAny<string>(),
-                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>()))
-                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?, bool>(
-                    (batch, _, _, _, _, _) => PublishedTempBasals.AddRange(batch))
+                    It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<IReadOnlySet<string>?>(), It.IsAny<bool>(),
+                    It.IsAny<Func<string, SourcePosition?>?>()))
+                .Callback<IEnumerable<TempBasal>, string, WriteOrigin, CancellationToken, IReadOnlySet<string>?, bool, Func<string, SourcePosition?>?>(
+                    (batch, _, _, _, _, _, _) => PublishedTempBasals.AddRange(batch))
                 .ReturnsAsync(true);
             treatments
                 .Setup(p => p.PublishBasalInjectionsAsync(

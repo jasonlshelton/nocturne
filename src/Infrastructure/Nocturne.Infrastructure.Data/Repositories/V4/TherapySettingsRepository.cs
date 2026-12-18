@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
@@ -9,7 +10,6 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
-using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
 
@@ -171,20 +171,82 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
     public async Task<IReadOnlyList<TherapySettings>> GetDocumentRowsAsync(
         string documentId,
         CancellationToken ct = default
-    )
+    ) =>
+        // Stryker disable once NullCoalescing : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        (await GetNamedRowsAsync([documentId], ct)).GetValueOrDefault(documentId) ?? [];
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<TherapySettings>>> GetNamedRowsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default)
     {
-        var prefix = documentId + ":";
-        var forms = Core.Models.LegacyIdCase.LookupForms(documentId);
-        Guid? rowId = Guid.TryParse(documentId, out var parsed) ? parsed : null;
+        var named = new Dictionary<string, IReadOnlyList<TherapySettings>>(StringComparer.Ordinal);
+        var asked = ids.Distinct(StringComparer.Ordinal).ToList();
+        // Stryker disable once Equality : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        if (asked.Count == 0)
+            return named;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var entities = await ctx
-            .TherapySettings.AsNoTracking()
-            .Where(e => e.LegacyId != null
-                ? e.LegacyId.StartsWith(prefix) || forms.Contains(e.LegacyId)
-                : e.Id == rowId)
-            .ToListAsync(ct);
-        return entities.Select(TherapySettingsMapper.ToDomainModel).ToList();
+        // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        foreach (var chunk in asked.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
+        {
+            var matchers = chunk.Select(id => new NameMatch(id)).ToList();
+            var rows = await ctx.TherapySettings.AsNoTracking()
+                .Where(LegacyWireIdLookups.AnyOf(matchers.Select(m => m.Predicate)))
+                .ToListAsync(ct);
+            foreach (var matcher in matchers)
+            {
+                var matches = rows.Where(matcher.Matches).Select(TherapySettingsMapper.ToDomainModel).ToList();
+                // Stryker disable once Equality,Boolean : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+                if (matches.Count > 0)
+                    named[matcher.Id] = matches;
+            }
+        }
+
+        return named;
+    }
+
+    /// <summary>
+    /// The rows an id names (see <see cref="ITherapySettingsRepository.GetNamedRowsAsync"/>), as the query
+    /// <see cref="Predicate"/> selects them and as <see cref="Matches"/> attributes the rows of a chunk to the
+    /// id, ordinally as the query's <c>LIKE</c> matches.
+    /// </summary>
+    private sealed class NameMatch
+    {
+        private readonly string _prefix;
+        private readonly IReadOnlyList<string> _forms;
+        private readonly Guid? _rowId;
+
+        public NameMatch(string id)
+        // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        {
+            Id = id;
+            // Stryker disable once String : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+            _prefix = id + ":";
+            _forms = Core.Models.LegacyIdCase.LookupForms(id);
+            _rowId = Guid.TryParse(id, out var parsed) ? parsed : null;
+        }
+
+        public string Id { get; }
+
+        public Expression<Func<TherapySettingsEntity, bool>> Predicate
+        {
+            get
+            // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+            {
+                var prefix = _prefix;
+                var forms = _forms;
+                var rowId = _rowId;
+                // Stryker disable once Conditional,Equality,Logical : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+                return e => e.LegacyId != null
+                    ? e.LegacyId.StartsWith(prefix) || forms.Contains(e.LegacyId)
+                    : e.Id == rowId;
+            }
+        }
+
+        // Stryker disable once Conditional,Equality,Logical : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        public bool Matches(TherapySettingsEntity e) => e.LegacyId != null
+            ? e.LegacyId.StartsWith(_prefix, StringComparison.Ordinal) || _forms.Contains(e.LegacyId)
+            : e.Id == _rowId;
     }
 
     /// <inheritdoc />
@@ -198,33 +260,89 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
         string id, CancellationToken ct = default)
     {
         var found = await DocumentTombstonesAsync(id, ct);
-        if (found.Count > 0 || !Core.Models.MongoObjectId.TryGetGuidPrefixRange(id, out _, out _))
+        // Stryker disable once Equality,Boolean : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        if (found.Count > 0)
             return found;
 
+        return (await GetServedDeletedDocumentIdsAsync([id], ct)).TryGetValue(id, out var documentId)
+            ? await DocumentTombstonesAsync(documentId, ct)
+            : [];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, string>> GetServedDeletedDocumentIdsAsync(
+        IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        // Stryker disable once Logical,Equality : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        var served = ids
+            .Where(id => Core.Models.MongoObjectId.TryGetGuidPrefixRange(id, out _, out _) || Core.Models.LegacyIdCase.Stored(id) != id)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        // Stryker disable once Equality : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        if (served.Count == 0)
+            return new Dictionary<string, string>();
+
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var deletedDocuments = await DocumentRows(ctx.TherapySettings.IncludingDeleted().Where(e => e.DeletedAt != null))
+        // Stryker disable once Linq,Equality : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        var deletedDocuments = (await DocumentRows(ctx.TherapySettings.IncludingDeleted().Where(e => e.DeletedAt != null))
+                .Select(d => d.DocumentId)
+                .Distinct()
+                .ToListAsync(ct))
+            .Concat(await ctx.BlockedDocumentIdsAsync<TherapySettingsEntity>(ct: ct))
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        var byServedForm = new Dictionary<string, string>(StringComparer.Ordinal);
+        // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        foreach (var documentId in deletedDocuments)
+        {
+            // Stryker disable once Statement : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+            if (Core.Models.MongoObjectId.Coerce(documentId) is { } form)
+                byServedForm.TryAdd(form, documentId);
+        }
+
+        var deleted = deletedDocuments.ToHashSet(StringComparer.Ordinal);
+        // Stryker disable once Logical,Conditional : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        string? Resolve(string id) =>
+            deleted.Contains(id) ? id
+            : deleted.Contains(Core.Models.LegacyIdCase.Stored(id)!) ? Core.Models.LegacyIdCase.Stored(id)
+            : byServedForm.GetValueOrDefault(id);
+
+        // Stryker disable once Linq,Equality : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        return served
+            .Select(id => (Id: id, DocumentId: Resolve(id)))
+            .Where(r => r.DocumentId is not null)
+            .ToDictionary(r => r.Id, r => r.DocumentId!, StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> GetUserDeletedDocumentIdsAsync(
+        IReadOnlyCollection<string> documentIds, CancellationToken ct = default)
+    {
+        var ids = documentIds.Distinct(StringComparer.Ordinal).ToArray();
+        // Stryker disable once Equality : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        if (ids.Length == 0)
+            return new HashSet<string>(StringComparer.Ordinal);
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var tombstoned = await DocumentRows(ctx.TherapySettings.UserTombstones())
+            .Where(d => ids.Contains(d.DocumentId))
             .Select(d => d.DocumentId)
             .Distinct()
             .ToListAsync(ct);
-        return deletedDocuments.FirstOrDefault(d => Core.Models.MongoObjectId.Coerce(d) == id) is { } documentId
-            ? await DocumentTombstonesAsync(documentId, ct)
-            : [];
+        var blocked = await ctx.BlockedDocumentIdsAsync<TherapySettingsEntity>(ids, ct);
+        // Stryker disable once Linq : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        return tombstoned.Concat(blocked).ToHashSet(StringComparer.Ordinal);
     }
 
     private async Task<IReadOnlyList<Core.Models.StoredTombstone>> DocumentTombstonesAsync(
         string id, CancellationToken ct)
     {
-        var prefix = id + ":";
-        var forms = Core.Models.LegacyIdCase.LookupForms(id);
-        Guid? rowId = Guid.TryParse(id, out var parsed) ? parsed : null;
-
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var table = ctx.Model.FindEntityType(typeof(TherapySettingsEntity))!.GetTableName()!;
         var rows = await ctx.TherapySettings.IncludingDeleted().AsNoTracking()
             .Where(e => e.DeletedAt != null)
-            .Where(e => e.LegacyId != null
-                ? e.LegacyId.StartsWith(prefix) || forms.Contains(e.LegacyId)
-                : e.Id == rowId)
+            .Where(new NameMatch(id).Predicate)
             .Select(e => new Core.Models.StoredTombstone(
                 table, e.Id, e.CorrelationId, EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)))
             .ToListAsync(ct);
@@ -249,6 +367,36 @@ public class TherapySettingsRepository : ProfileScopedRepositoryBase<TherapySett
                 g => g.Key,
                 g => (IReadOnlyList<TherapySettings>)g.Select(d => TherapySettingsMapper.ToDomainModel(d.Row)).ToList(),
                 StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, TherapySettings>> GetByGuidRangesAsync(
+        IReadOnlyCollection<(string Id, Guid Low, Guid High)> ranges, CancellationToken ct = default)
+    // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+    {
+        var found = new Dictionary<string, TherapySettings>(StringComparer.Ordinal);
+        // Stryker disable once Equality : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        if (ranges.Count == 0)
+            return found;
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        // Stryker disable once Block : the lookup is exercised only by the Postgres integration tests, which Stryker.NET does not run
+        foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
+        {
+            // Stryker disable once Linq : the dropped OrderBy is pinned by GetByGuidRangesAsync_OfARangeHoldingSeveralRows_FindsTheLowestLiveId, a Postgres integration test, which Stryker.NET does not run
+            var rows = await ctx.TherapySettings.AsNoTracking()
+                .Where(LegacyWireIdLookups.IdInAnyRange<TherapySettingsEntity>(chunk))
+                .OrderBy(e => e.Id)
+                .ToListAsync(ct);
+            foreach (var (id, low, high) in chunk)
+            {
+                // Stryker disable once Linq,Logical,Equality : Stryker.NET does not run the Postgres integration tests that pin the first live row of a range (GetByGuidRangesAsync_OfARangeHoldingSeveralRows_FindsTheLowestLiveId) and the ranges of every chunk
+                if (rows.FirstOrDefault(e => e.Id >= low && e.Id <= high) is { } row)
+                    found[id] = TherapySettingsMapper.ToDomainModel(row);
+            }
+        }
+
+        return found;
     }
 
     /// <inheritdoc />

@@ -37,6 +37,19 @@ public class RelayRegistrationEntity : ISystemTimestamped
     [Column("connected_at")]
     public DateTime? ConnectedAt { get; set; }
 
+    /// <summary>
+    /// The public origin of the apex the relay registered this instance by, which its sign-in broker
+    /// sends people back to. Null for a registration approved before it was stored.
+    /// </summary>
+    [MaxLength(512)]
+    [Column("origin")]
+    public string? Origin { get; set; }
+
+    /// <summary>The origin a connect that waits for approval registers (<see cref="Origin"/>).</summary>
+    [MaxLength(512)]
+    [Column("pending_origin")]
+    public string? PendingOrigin { get; set; }
+
     /// <summary>The key a connect that waits for approval will swap in.</summary>
     [Column("pending_public_jwk")]
     public string? PendingPublicJwk { get; set; }
@@ -141,6 +154,16 @@ public class RelayRegistrationEntity : ISystemTimestamped
     /// </summary>
     [Column("outage_since")]
     public DateTime? OutageSince { get; set; }
+
+    /// <summary>The relay's shared Discord application, from the open socket's hello; null when it offers no Discord.</summary>
+    [Column("discord_application_id")]
+    [MaxLength(20)]
+    public string? DiscordApplicationId { get; set; }
+
+    /// <summary>The code a person types as <c>/connect</c> in Discord to reach this instance, from the hello.</summary>
+    [Column("discord_connect_code")]
+    [MaxLength(32)]
+    public string? DiscordConnectCode { get; set; }
 
     [Column("sys_created_at")]
     public DateTime SysCreatedAt { get; set; }

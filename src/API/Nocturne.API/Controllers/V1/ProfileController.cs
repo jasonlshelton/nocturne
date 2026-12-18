@@ -222,7 +222,9 @@ public class ProfileController : ControllerBase
 
     /// <summary>
     /// Create or update a profile.
-    /// Nightscout accepts either a single profile object or an array of profiles.
+    /// Nightscout accepts either a single profile object or an array of profiles. A document whose
+    /// <c>_id</c> names a stored profile, or the one it was served under, replaces that profile: the stores
+    /// it no longer carries are deleted.
     /// </summary>
     /// <param name="body">Profile(s) to create or update (single object or array)</param>
     /// <param name="cancellationToken">Cancellation token</param>
@@ -302,11 +304,6 @@ public class ProfileController : ControllerBase
             return BadRequest("Profile _id is required for update");
         }
 
-        if (profile.Store.Count == 0)
-        {
-            return BadRequest("Profile store must name at least one profile");
-        }
-
         _documentProcessingService.PurifyDocument(profile);
         StampCreatedAt(profile);
 
@@ -315,9 +312,12 @@ public class ProfileController : ControllerBase
             profile,
             cancellationToken
         );
-        return saved is null
-            ? Conflict("A profile with this _id was deleted and cannot be recreated")
-            : Ok(saved.Saved);
+        return saved switch
+        {
+            null => Conflict("A profile with this _id was deleted and cannot be recreated"),
+            { NothingToWrite: true } => BadRequest(ProfileUpdate.NothingToWriteMessage),
+            _ => Ok(saved.Saved),
+        };
     }
 
     /// <summary>
