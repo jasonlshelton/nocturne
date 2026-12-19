@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
@@ -226,6 +227,11 @@ internal class EntryService : IEntryService
     private const double ReuploadLoopDuplicateRatio = 0.95;
 
     /// <inheritdoc />
+    public Task<IReadOnlyDictionary<Entry, PulledCopy>> ReadPulledCopiesAsync(
+        IReadOnlyList<Entry> entries, CancellationToken cancellationToken = default) =>
+        _decomposer.ReadPulledCopiesAsync(entries, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<Entry?> GetCurrentEntryAsync(CancellationToken cancellationToken = default)
     {
         return await _cache.GetOrComputeCurrentAsync(
@@ -322,13 +328,10 @@ internal class EntryService : IEntryService
     {
         if (await _store.GetForEditAsync(id, cancellationToken) is not { } existing) return null;
 
-        // The id the request named is what the decomposer resolves the stored reading by, unless it
-        // names a duplicate group's identity, whose edit is written onto the group's primary.
-        entry.Id = existing.PrimaryId?.ToString() ?? id;
+        entry.Id = EditedId(id, existing.PrimaryId, existing.Entry.Type, entry.Type);
         await _decomposer.DecomposeAsync(entry, WriteOrigin.Live, cancellationToken);
 
-        if (existing.PrimaryId is not null)
-            entry.Id = id;
+        entry.Id = id;
         return entry;
     }
 
@@ -346,15 +349,25 @@ internal class EntryService : IEntryService
         if (await _store.GetForEditAsync(id, cancellationToken) is not { Entry: var existing, PrimaryId: var primaryId })
             return null;
 
+        var storedType = existing.Type;
         ApplyJsonPatch(existing, patchData, _processing);
-        existing.Id = primaryId?.ToString() ?? id;
+        existing.Id = EditedId(id, primaryId, storedType, existing.Type);
 
         await _decomposer.DecomposeAsync(existing, WriteOrigin.Live, cancellationToken);
 
-        if (primaryId is not null)
-            existing.Id = id;
+        existing.Id = id;
         return existing;
     }
+
+    /// <summary>
+    /// The id the decomposer resolves an edit's stored reading by: the one the request named, unless it
+    /// names a duplicate group's identity, whose edit is written onto the group's primary. An edit that
+    /// changes the type moves the named reading alone, and leaves the group's other copies where they are.
+    /// </summary>
+    private static string EditedId(string id, Guid? primaryId, string storedType, string editedType) =>
+        primaryId is { } primary && string.Equals(storedType, editedType, StringComparison.OrdinalIgnoreCase)
+            ? primary.ToString()
+            : id;
 
     private static void ApplyJsonPatch(Entry entry, JsonElement patchData, IDocumentProcessingService processing)
     {
