@@ -11,19 +11,25 @@ namespace Nocturne.API.Tests.TestDoubles;
 /// An Engine.IO 4 server as far as a client's connect and upgrade. Over polling it opens a session
 /// that offers the WebSocket upgrade and holds each poll until a namespace connect is posted to the same
 /// session, which the poll then answers. A WebSocket request is refused with a 400 when
-/// <paramref name="refuseWebSockets"/>, as by a proxy that does not pass <c>Upgrade</c> on; otherwise
-/// the upgrade, or a namespace connect sent over the socket, is answered with the namespace connect and
-/// a <c>dataUpdate</c>, which the site sends only over a WebSocket. <see cref="Restart"/> forgets
+/// <paramref name="refuseWebSockets"/>, as by a proxy that does not pass <c>Upgrade</c> on, and held
+/// first while <see cref="HoldWebSockets"/> is on. Otherwise a WebSocket opened without a session is
+/// sent the open packet, and the upgrade of a polling session, or a namespace connect sent over the
+/// socket, is answered with the namespace connect and a <c>dataUpdate</c>, which the site sends only
+/// over a WebSocket. <see cref="Restart"/> forgets
 /// every open session and drops every open WebSocket, as a site does when it restarts, and
 /// <see cref="ServeAPage"/> answers every polling request with an HTML page, as a parking page does.
+/// <see cref="CloseWebSocketsAsync"/> sends each open WebSocket a Close frame and leaves the connection up, as
+/// a proxy that reloads does.
 /// </summary>
 internal sealed class EngineIoSite(bool refuseWebSockets = false)
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _connectsToAnswer = new();
     private readonly ConcurrentDictionary<string, byte> _openSessions = new();
+    private readonly ConcurrentDictionary<WebSocket, byte> _webSockets = new();
     private CancellationTokenSource _running = new();
     private volatile bool _refuseHandshakes;
     private volatile bool _servingAPage;
+    private TaskCompletionSource _webSocketsReleased = Released();
     private int _webSocketRequests;
     private int _sessions;
 
@@ -41,8 +47,8 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
     /// <summary>
     /// Forgets every open session and answers each held poll, and every later request of a session
     /// opened before, with the 400 Engine.IO sends for a session it does not know. With
-    /// <paramref name="refuseHandshakes"/> it answers a new handshake 400 too, as a site that refuses
-    /// every request.
+    /// <paramref name="refuseHandshakes"/> it answers a new handshake 400 too, over polling or a
+    /// WebSocket, as a site that refuses every request.
     /// </summary>
     public void Restart(bool refuseHandshakes = false)
     {
@@ -52,6 +58,24 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
         _running = new CancellationTokenSource();
         stopped.Cancel();
     }
+
+    /// <summary>Holds each WebSocket request unanswered until <see cref="ReleaseWebSockets"/>.</summary>
+    public void HoldWebSockets() => _webSocketsReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Answers each WebSocket request <see cref="HoldWebSockets"/> held, and every later one at once.</summary>
+    public void ReleaseWebSockets() => _webSocketsReleased.TrySetResult();
+
+    private static TaskCompletionSource Released()
+    {
+        var released = new TaskCompletionSource();
+        released.SetResult();
+        return released;
+    }
+
+    /// <summary>Sends every open WebSocket a Close frame, 1001 Going Away, and keeps its connection open.</summary>
+    public Task CloseWebSocketsAsync() => Task.WhenAll(
+        _webSockets.Keys.Select(socket => socket.CloseOutputAsync(
+            WebSocketCloseStatus.EndpointUnavailable, "Going Away", CancellationToken.None)));
 
     /// <summary>
     /// Answers each held poll, and every later polling request, 200 with an HTML page at once, as a
@@ -83,7 +107,16 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
         {
             WebSocketUserAgent = context.Request.Headers.UserAgent;
             Interlocked.Increment(ref _webSocketRequests);
-            if (refuseWebSockets)
+            try
+            {
+                await _webSocketsReleased.Task.WaitAsync(context.RequestAborted);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (refuseWebSockets || _refuseHandshakes && !context.Request.Query.ContainsKey("sid"))
             {
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
                 return;
@@ -91,7 +124,19 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
 
             using var open = CancellationTokenSource.CreateLinkedTokenSource(
                 context.RequestAborted, Volatile.Read(ref _running).Token);
-            await AnswerWebSocketAsync(await context.WebSockets.AcceptWebSocketAsync(), open.Token);
+            var socket = await context.WebSockets.AcceptWebSocketAsync();
+            _webSockets[socket] = 0;
+            try
+            {
+                if (!context.Request.Query.ContainsKey("sid"))
+                    await SendAsync(socket, OpenPacket(), open.Token);
+                await AnswerWebSocketAsync(socket, open.Token);
+            }
+            finally
+            {
+                _webSockets.TryRemove(socket, out _);
+            }
+
             if (!context.RequestAborted.IsCancellationRequested)
                 context.Abort();
             return;
@@ -128,10 +173,7 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
                 return;
             }
 
-            var sid = $"session-{Interlocked.Increment(ref _sessions)}";
-            _openSessions[sid] = 0;
-            await context.Response.WriteAsync(
-                $"0{{\"sid\":\"{sid}\",\"upgrades\":[\"websocket\"],\"pingInterval\":25000,\"pingTimeout\":20000,\"maxPayload\":1000000}}");
+            await context.Response.WriteAsync(OpenPacket());
             return;
         }
 
@@ -155,6 +197,14 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
         }
     }
 
+    /// <summary>The Engine.IO open packet of a new session, which offers the WebSocket upgrade.</summary>
+    private string OpenPacket()
+    {
+        var sid = $"session-{Interlocked.Increment(ref _sessions)}";
+        _openSessions[sid] = 0;
+        return $"0{{\"sid\":\"{sid}\",\"upgrades\":[\"websocket\"],\"pingInterval\":25000,\"pingTimeout\":20000,\"maxPayload\":1000000}}";
+    }
+
     private static Task RefuseAsync(HttpContext context, string error)
     {
         context.Response.StatusCode = StatusCodes.Status400BadRequest;
@@ -176,7 +226,7 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
         var buffer = new byte[4096];
         try
         {
-            while (socket.State == WebSocketState.Open)
+            while (socket.State is WebSocketState.Open or WebSocketState.CloseSent)
             {
                 var received = await socket.ReceiveAsync(buffer, aborted);
                 if (received.MessageType == WebSocketMessageType.Close)

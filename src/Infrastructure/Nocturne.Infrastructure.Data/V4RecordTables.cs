@@ -31,6 +31,9 @@ internal enum V4RecordKind
     DeviceStatus,
     Profile,
     Activity,
+
+    /// <summary>Where on the body a record was placed, a part of the record that placed it.</summary>
+    Placement,
 }
 
 /// <summary>
@@ -82,6 +85,7 @@ internal static class V4RecordTables
         TimeSeries<TempBasalEntity>(SourceDataTypes.TempBasals, typeof(TempBasal), V4RecordKind.Treatment, db => db.TempBasals)
             .LinkedAs(RecordType.TempBasal, MatchCriteriaMapper.From),
         TimeSeries<BasalInjectionEntity>(SourceDataTypes.BasalInjections, typeof(BasalInjection), V4RecordKind.Treatment, db => db.BasalInjections),
+        TimeSeries<SitePlacementEntity>(SourceDataTypes.DeviceEvents, typeof(SitePlacement), V4RecordKind.Placement, db => db.SitePlacements, discovered: false),
         new V4RecordTable<StateSpanEntity>(
                 SourceDataTypes.StateSpans, typeof(StateSpan), V4RecordKind.StateSpan, db => db.StateSpans,
                 source => s => s.Source == source, source => [s => s.Source == source], s => s.Source,
@@ -144,7 +148,35 @@ internal static class V4RecordTables
         [typeof(PumpSnapshotEntity)] = "a device status is one APS snapshot in a source's stats and in the overview, and its pump snapshot is a part of it",
         [typeof(UploaderSnapshotEntity)] = "a device status is one APS snapshot in a source's stats and in the overview, and its uploader snapshot is a part of it",
         [typeof(SensorStateReportEntity)] = "a device status is one APS snapshot in a source's stats and in the overview, and its sensor state report is a part of it",
+        [typeof(SitePlacementEntity)] = "a site placement is a part of the record that placed it, which is counted",
     };
+
+    /// <summary>
+    /// Whether a source's per-type counts and purge tallies name the rows of <paramref name="table"/>
+    /// under its data type. A placement's rows are not: each is a part of the record that placed it,
+    /// whose data type it shares.
+    /// </summary>
+    internal static bool IsTallied(V4RecordTable table) => table.Kind != V4RecordKind.Placement;
+
+    /// <summary>
+    /// How many records <paramref name="selector"/> names in each data type whose tables are parts of one
+    /// record (<see cref="V4RecordTable.RecordKeys"/>): the distinct keys of its rows across those tables.
+    /// </summary>
+    internal static async Task<Dictionary<string, long>> CountRecordsAsync(
+        NocturneDbContext db, IEnumerable<V4RecordTable> tables, RecordSelector selector, CancellationToken ct)
+    {
+        var counts = new Dictionary<string, long>();
+        foreach (var type in tables.Where(t => t.RecordKeys is not null).GroupBy(t => t.DataType))
+        {
+            counts[type.Key] = await type
+                .Select(t => t.RecordKeys!(db, selector))
+                .Aggregate(Queryable.Concat)
+                .Distinct()
+                .LongCountAsync(ct);
+        }
+
+        return counts;
+    }
 
     /// <summary>
     /// The tables a source's stats list, in the order the stats are listed, which reaches the
@@ -346,10 +378,12 @@ internal static class V4RecordTables
         new(dataType, model, kind, set, SourceFilter.For<T>, SourceFilter.Parts<T>, e => e.DataSource, e => e.Timestamp,
             NewestStamp, discovered ? TimeSeriesBuckets : null, byWriter ?? discovered ? TimeSeriesWriterBuckets : null);
 
+    // Stryker disable once String : a correlation's text is empty or 36 characters, so without the separator no two keys a real store gives would meet
     private static V4RecordTable<T> Profile<T>(Type model, Expression<Func<NocturneDbContext, DbSet<T>>> set)
         where T : class, IProfileScopedEntity, ISystemTimestamped, IWriterStamped =>
-        new(SourceDataTypes.Profiles, model, V4RecordKind.Profile, set, SourceFilter.For<T>, SourceFilter.Parts<T>,
-            e => e.DataSource, e => e.Timestamp, NewestStamp, buckets: null, writerBuckets: null);
+        new V4RecordTable<T>(SourceDataTypes.Profiles, model, V4RecordKind.Profile, set, SourceFilter.For<T>, SourceFilter.Parts<T>,
+            e => e.DataSource, e => e.Timestamp, NewestStamp, buckets: null, writerBuckets: null)
+            .CountedBy(e => e.LegacyId ?? e.CorrelationId.ToString() + ":" + e.ProfileName);
 
     private static V4RecordTable<T> LinkedAs<T>(
         this V4RecordTable<T> table, RecordType recordType, Func<T, MatchCriteria> criteria,
@@ -574,6 +608,17 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
 
     public abstract Task<long> CountAsync(NocturneDbContext db, string source, CancellationToken ct);
 
+    /// <summary>
+    /// The key of the record each row <paramref name="selector"/> names is a part of, for a table whose
+    /// rows are parts of a record that other tables of its <see cref="DataType"/> hold parts of, or null
+    /// for a table counted by its rows. A profile store becomes five rows that share a legacy id, or, when
+    /// written natively, a correlation and a store name.
+    /// </summary>
+    public Func<NocturneDbContext, RecordSelector, IQueryable<string>>? RecordKeys { get; protected set; }
+
+    /// <summary>Whether any row the source owns is live, read as a source's rows are read.</summary>
+    public abstract Task<bool> HoldsOwnedRowAsync(NocturneDbContext db, string source, CancellationToken ct);
+
     /// <summary>Soft-deletes the rows <paramref name="selector"/> names, under its <see cref="RecordSelector.Scope"/>.</summary>
     public abstract Task<int> SoftDeleteAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct);
@@ -628,6 +673,16 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     }
 
     public Func<NocturneDbContext, DbSet<T>> Set { get; }
+
+    /// <summary>
+    /// Counts the table's rows by the record <paramref name="recordKey"/> names, together with the other
+    /// tables of its <see cref="V4RecordTable.DataType"/> that do.
+    /// </summary>
+    public V4RecordTable<T> CountedBy(Expression<Func<T, string>> recordKey)
+    {
+        RecordKeys = (db, selector) => Selected(db, selector).Select(recordKey);
+        return this;
+    }
 
     public Expression<Func<T, string?>> Source { get; }
 
@@ -724,6 +779,9 @@ internal sealed class V4RecordTable<T> : V4RecordTable
 
     public override Task<long> CountAsync(NocturneDbContext db, string by, CancellationToken ct) =>
         ReadOwned(db, by).LongCountAsync(ct);
+
+    public override Task<bool> HoldsOwnedRowAsync(NocturneDbContext db, string by, CancellationToken ct) =>
+        ReadOwned(db, by).AnyAsync(ct);
 
     public override Task<int> SoftDeleteAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct) =>
