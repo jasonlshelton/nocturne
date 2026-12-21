@@ -3827,7 +3827,6 @@ msgstr "Nespecifikováno {0} g"
 #~ msgid "Pump Resume"
 #~ msgstr "Obnovení chodu pumpy"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Priming"
 msgstr "Plnění (Priming)"
@@ -3838,7 +3837,6 @@ msgstr "Plnění (Priming)"
 #~ msgid "Needle Priming"
 #~ msgstr "Plnění jehly"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Rewind"
 msgstr "Zajetí pístu"
@@ -9500,11 +9498,8 @@ msgstr "Posledních 24 h"
 msgid "No 90-day data available"
 msgstr "Nejsou k dispozici data za 90 dní"
 
-#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
-#: src/lib/components/dashboard/widgets/TddWidget.svelte
-#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
-msgid "Failed to load data"
-msgstr "Data se nepodařilo načíst"
+#~ msgid "Failed to load data"
+#~ msgstr "Data se nepodařilo načíst"
 
 #~ msgid "Day Details"
 #~ msgstr ""
@@ -18173,9 +18168,6 @@ msgstr "Bolus 4,5 U"
 msgid "Carbs 52g · oatmeal"
 msgstr "Sacharidy 52 g · ovesná kaše"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Sensor change"
@@ -19675,10 +19667,8 @@ msgid "84% in range overnight · no lows"
 msgstr "V noci 84 % času v cílovém rozmezí · bez nízkých hodnot"
 
 #: ../portal/src/lib/components/features/ReportsDemo.svelte
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/components/reports/SiteChangeImpactChart.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Site change"
@@ -28152,7 +28142,6 @@ msgstr "Kohorta {0}: {1}"
 msgid "Correction bolus"
 msgstr "Korekční bolus"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/components/reports/loop-analysis/event-labels.svelte.ts
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Sensor start"
@@ -33316,95 +33305,69 @@ msgstr "Typ inzulinu"
 msgid "<0/> Carb intake"
 msgstr "<0/> Příjem sacharidů"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Sensor stop"
 msgstr "Ukončení senzoru"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Insulin change"
 msgstr "Výměna inzulinu"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pump battery change"
 msgstr "Výměna baterie pumpy"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pod change"
 msgstr "Výměna podu"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
-#: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Reservoir change"
 msgstr "Výměna zásobníku"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Cannula change"
 msgstr "Výměna kanyly"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
-msgid "Transmitter/sensor insert"
-msgstr "Zavedení vysílače/senzoru"
+#~ msgid "Transmitter/sensor insert"
+#~ msgstr "Zavedení vysílače/senzoru"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Pod activated"
-msgstr "Pod aktivován"
+#~ msgid "Pod activated"
+#~ msgstr "Pod aktivován"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Pod deactivated"
-msgstr "Pod deaktivován"
+#~ msgid "Pod deactivated"
+#~ msgstr "Pod deaktivován"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pump suspend"
 msgstr "Pozastavení pumpy"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Pump resume"
 msgstr "Obnovení pumpy"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Tube priming"
 msgstr "Naplnění hadičky"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/constants/device-event-types.svelte.ts
 msgid "Needle priming"
 msgstr "Naplnění jehly"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Date changed"
-msgstr "Změna data"
+#~ msgid "Date changed"
+#~ msgstr "Změna data"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Time changed"
-msgstr "Změna času"
+#~ msgid "Time changed"
+#~ msgstr "Změna času"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Bolus max changed"
-msgstr "Změna maximálního bolusu"
+#~ msgid "Bolus max changed"
+#~ msgstr "Změna maximálního bolusu"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Basal max changed"
-msgstr "Změna maximálního bazálu"
+#~ msgid "Basal max changed"
+#~ msgstr "Změna maximálního bazálu"
 
-#: src/lib/components/entries/DeviceEventSection.svelte
 #: src/lib/components/therapy-timeline/ChangeDetail.svelte
 #: src/lib/components/therapy-timeline/TimelineStage.svelte
 #: src/lib/components/therapy-timeline/VersionRibbon.svelte
@@ -35720,11 +35683,8 @@ msgstr "Glykémie <0/>"
 msgid "Recent meals"
 msgstr "Nedávná jídla"
 
-#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
-#: src/lib/components/dashboard/widgets/TddWidget.svelte
-#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
-msgid "Try again."
-msgstr "Zkuste to znovu."
+#~ msgid "Try again."
+#~ msgstr "Zkuste to znovu."
 
 #. 0: spread
 #: src/lib/components/reports/hourly-patterns/HourlyGlance.svelte
@@ -39260,9 +39220,8 @@ msgstr "Zkontrolovat"
 msgid "Edit an entry"
 msgstr "Upravit záznam"
 
-#: src/lib/constants/device-event-types.svelte.ts
-msgid "Transmitter / Sensor Insert"
-msgstr "Zavedení vysílače / senzoru"
+#~ msgid "Transmitter / Sensor Insert"
+#~ msgstr "Zavedení vysílače / senzoru"
 
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/constants/entry-category-labels.svelte.ts
@@ -65297,4 +65256,99 @@ msgstr ""
 
 #: src/routes/(unauthenticated)/auth/login/+page.svelte
 msgid "Nocturne has no member with this sign-in. If this is your site, sign in another way and add this sign-in under Account, Linked sign-in methods. Otherwise ask the site owner for an invite link."
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Unknown device event"
+msgstr ""
+
+#: src/lib/components/entries/DeviceEventSection.svelte
+#: src/lib/components/treatments/edit-dialog/DeviceEventFormFields.svelte
+msgid "This device event has a type that this version does not know. You cannot change it."
+msgstr ""
+
+#: src/routes/(authenticated)/notifications/+page.svelte
+msgid "Could not load the notifications and tracker alerts. Reload the page to try again."
+msgstr ""
+
+#: src/lib/components/layout/SidebarNotifications.svelte
+#: src/routes/(authenticated)/notifications/+page.svelte
+#: src/routes/(authenticated)/notifications/+page.svelte
+msgid "Could not load the notifications. Reload the page to try again."
+msgstr ""
+
+#: src/routes/(authenticated)/notifications/+page.svelte
+#: src/routes/(authenticated)/notifications/+page.svelte
+msgid "Could not load the tracker alerts. Reload the page to try again."
+msgstr ""
+
+#: src/lib/components/dashboard/RecentTreatmentsCard.svelte
+msgid "Could not load the recent entries. Reload the page to try again."
+msgstr ""
+
+#: src/lib/components/dashboard/widgets/MealsWidget.svelte
+msgid "Could not load the recent meals. Reload the page to try again."
+msgstr ""
+
+#: src/lib/components/dashboard/widgets/TrackersWidget.svelte
+msgid "Could not load the trackers. Reload the page to try again."
+msgstr ""
+
+#: src/lib/components/shared/SkippedRecordsNote.svelte
+msgid "# record was not added because a record from another source has the same ID. Nocturne keeps the record from the other source."
+msgid_plural "# records were not added because records from another source have the same IDs. Nocturne keeps the records from the other source."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/lib/components/dashboard/RecentEntriesCard.svelte
+msgid "Could not load the glucose readings. Reload the page to try again."
+msgstr ""
+
+#: src/lib/components/shared/GlucoseUnavailable.svelte
+msgid "Could not load the glucose readings."
+msgstr ""
+
+#: src/lib/components/dashboard/widgets/DailySummaryWidget.svelte
+msgid "Could not load the daily summary. Reload the page to try again."
+msgstr ""
+
+#: src/lib/components/dashboard/widgets/TddWidget.svelte
+msgid "Could not load the total daily dose. Reload the page to try again."
+msgstr ""
+
+#: src/lib/components/dashboard/widgets/TirChartWidget.svelte
+msgid "Could not load the time in range. Reload the page to try again."
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Transmitter and sensor insert"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Pod start"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Pod stop"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Pump date change"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Pump time change"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Maximum bolus change"
+msgstr ""
+
+#: src/lib/constants/device-event-types.svelte.ts
+msgid "Maximum basal change"
+msgstr ""
+
+#. 0: name
+#: src/lib/stores/realtime-store.svelte.ts
+msgid "{0} backfill"
 msgstr ""

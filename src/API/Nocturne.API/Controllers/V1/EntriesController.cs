@@ -8,7 +8,6 @@ using Nocturne.API.Authorization;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
-using Nocturne.API.Services.Legacy;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Extensions;
@@ -280,7 +279,7 @@ public class EntriesController : ControllerBase
         if (string.IsNullOrEmpty(dateString))
         {
             findQuery = LegacyFindDateWindow.Apply(
-                findQuery, _timeProvider.GetUtcNow(), "date", windowUnfiltered: true);
+                findQuery, _timeProvider.GetUtcNow(), "date", windowUnfiltered: true, boundNewest: true);
         }
 
         // ReverseResults stays false (newest-first): legacy Nightscout ignores the cache-busting

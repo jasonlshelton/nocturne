@@ -578,14 +578,14 @@ public class DataOverviewService : IDataOverviewService
             dataSources != null ? string.Join(",", dataSources.Select(LogText.Sanitize)) : "(all)"
         );
 
-        var clock = await _tenantClock.ResolveAsync(cancellationToken);
-        if (clock.Zone is not { } tz)
-            return new EHbA1cTimelineResponse { Year = year, TimeZoneUnavailableReason = clock.Reason };
-
         var sourceKey = dataSources is { Length: > 0 }
             ? string.Join(",", dataSources.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))
             : "all";
-        var cacheKey = $"{EHbA1cCacheFamily(year)}:{sourceKey}";
+        var clock = await _tenantClock.ResolveAsync(_patientRecords, cancellationToken);
+        if (clock.Zone is not { } tz)
+            return new EHbA1cTimelineResponse { Year = year, TimeZoneUnavailableReason = clock.Reason };
+
+        var cacheKey = $"{EHbA1cCacheFamily(year)}:{tz.Id}:{sourceKey}";
 
         return await _cache.GetOrSetAsync(
             cacheKey,

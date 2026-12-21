@@ -4,6 +4,7 @@
   import SiteChangeIcon from "./SiteChangeIcon.svelte";
   import ReservoirIcon from "./ReservoirIcon.svelte";
   import BatteryIcon from "./BatteryIcon.svelte";
+  import CircleQuestionMark from "@lucide/svelte/icons/circle-question-mark";
 
   interface Props {
     eventType?: string;
@@ -13,13 +14,7 @@
     color?: string;
   }
 
-  let {
-    eventType,
-    class: className = "",
-    size = 16,
-    strokeWidth = 2,
-    color,
-  }: Props = $props();
+  let { eventType, class: className = "", size = 16, strokeWidth = 2, color }: Props = $props();
 </script>
 
 {#if eventType === DeviceEventType.SensorStart || eventType === DeviceEventType.SensorChange || eventType === DeviceEventType.SensorStop || eventType === NightscoutDeviceEventType.SensorStart || eventType === NightscoutDeviceEventType.SensorChange || eventType === NightscoutDeviceEventType.SensorStop}
@@ -30,7 +25,8 @@
   <ReservoirIcon class={className} {size} {strokeWidth} {color} />
 {:else if eventType === DeviceEventType.PumpBatteryChange || eventType === NightscoutDeviceEventType.PumpBatteryChange}
   <BatteryIcon class={className} {size} {strokeWidth} {color} />
+{:else if eventType === DeviceEventType.Unknown}
+  <CircleQuestionMark class={className} {size} {strokeWidth} {color} />
 {:else}
-  <!-- Default to sensor icon for unknown device events -->
   <SensorIcon class={className} {size} {strokeWidth} {color} />
 {/if}

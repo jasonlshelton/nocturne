@@ -56,6 +56,7 @@ import { loudLevel } from "#lib/utils/severity-style.js";
 import { reachedStep } from "#lib/components/trackers/schedule.js";
 import { mergeEntryRecords, type EntryRecord } from "#lib/constants/entry-categories.js";
 import { toast } from "svelte-sonner";
+import { isRefusal } from "#lib/forms/submit-error.js";
 import { isErrorStatus, presentConnection } from "./connection-indicator.svelte";
 import * as alarmState from "#lib/stores/alarm-state.svelte.js";
 import { closeAlertNotification, raiseAlertNotification } from "./alert-notifications.svelte";
@@ -112,36 +113,62 @@ export const RECENT_READINGS = 5;
 /**
  * The readings the store starts from: those since `from`, which the caller sets to the sidebar
  * sparkline's window ({@link GLUCOSE_WINDOW_HOURS}), the only reader of the store's history. The
- * window is left open-ended so a reading stamped ahead of the browser's clock is still the current
- * one. An uploader that has been quiet for most of the window still has a current reading, delta
- * and recent list to show, so a sparse window is topped up with the newest readings.
+ * read names no upper end and the server ends it at the clock-skew bound, so it returns a reading
+ * stamped a few minutes ahead of the browser's clock and leaves out one stamped hours ahead. An
+ * uploader that has been quiet for most of the window still has a current reading, delta and recent
+ * list to show, so a sparse window is topped up with the newest readings. A failed read rejects:
+ * the caller tells it from a window with no readings.
  */
 export async function loadInitialGlucose(
   sensorGlucose: SensorGlucoseClient,
   from: string
 ): Promise<Entry[]> {
-  try {
-    const recent = ((await sensorGlucose.getTrusted(from, undefined, 1000)).data ?? []).map(
-      sensorGlucoseToEntry
-    );
-    if (recent.length >= RECENT_READINGS) return recent;
-    const latest = (
-      (await sensorGlucose.getTrusted(undefined, undefined, RECENT_READINGS)).data ?? []
-    ).map(sensorGlucoseToEntry);
-    return [...recent, ...unseenEntries(recent, latest)];
-  } catch {
-    return [];
-  }
+  const recent = ((await sensorGlucose.getTrusted(from, undefined, ENTRY_CAP)).data ?? []).map(
+    sensorGlucoseToEntry
+  );
+  if (recent.length >= RECENT_READINGS) return recent;
+  const latest = (
+    (await sensorGlucose.getTrusted(undefined, undefined, RECENT_READINGS)).data ?? []
+  ).map(sensorGlucoseToEntry);
+  return [...recent, ...unseenEntries(recent, latest)];
 }
 
 function newestFirst<T extends { mills?: number }>(records: T[]): T[] {
   return records.sort((a, b) => (b.mills || 0) - (a.mills || 0));
 }
 
+/** `records`, newest first, with no more than `cap` of them. */
+function newestCapped<T extends { mills?: number }>(records: T[], cap: number): T[] {
+  return newestFirst(records).slice(0, cap);
+}
+
+/**
+ * `held` with the rows of `read` it does not hold yet by id, newest first and capped; `held` itself
+ * when `read` adds none.
+ */
+function withUnseen<T extends { id?: string; mills?: number }>(
+  held: T[],
+  read: T[],
+  cap: number
+): T[] {
+  const unseen = unseenById(held, read);
+  return unseen.length === 0 ? held : newestCapped([...held, ...unseen], cap);
+}
+
+/** {@link withUnseen} for entries, which are the same reading by `_id` or by reading. */
+function withUnseenEntries(held: Entry[], read: Entry[], cap: number): Entry[] {
+  const unseen = unseenEntries(held, read);
+  return unseen.length === 0 ? held : newestCapped([...held, ...unseen], cap);
+}
+
 /** The most records each care array holds. */
 const CARE_RECORD_CAP = 500;
 /** The most APS snapshots the store holds. */
 const APS_SNAPSHOT_CAP = 50;
+/** The most glucose entries the store holds. */
+const ENTRY_CAP = 1000;
+/** The most device statuses the store holds. */
+const DEVICE_STATUS_CAP = 100;
 
 type StorageAction = "create" | "update" | "delete";
 
@@ -165,10 +192,63 @@ function withRecordEvent<T extends { id?: string; mills?: number }>(
   if (!doc || (doc.mills ?? 0) < windowStart) {
     return others.length === records.length ? records : others;
   }
-  return newestFirst([doc, ...others]).slice(0, cap);
+  return newestCapped([doc, ...others], cap);
 }
 
 const REALTIME_STORE_KEY = "nocturne:app:realtime-store";
+
+/** How a list's first read ended: with a list (possibly empty), or with an error. */
+export type ListRead = "loaded" | "failed";
+
+/**
+ * The reads a page can draw an empty state from. `trackers` is the definitions and the running
+ * instances, which are read and drawn together. `glucose` is the readings, which the entries array
+ * holds; `therapyState` is the reservoir, link battery and chart thresholds.
+ */
+export const READ_LISTS = [
+  "notifications",
+  "trackers",
+  "glucose",
+  "therapyState",
+  "boluses",
+  "carbIntakes",
+  "bgChecks",
+  "notes",
+  "deviceEvents",
+  "apsSnapshots",
+] as const;
+
+export type ReadList = (typeof READ_LISTS)[number];
+
+/** The lists read as one list of rows; the other reads have their own methods. */
+type RowList = Exclude<ReadList, "trackers" | "glucose" | "therapyState">;
+
+type TherapyState = Awaited<
+  ReturnType<ReturnType<typeof currentTherapyStateClient>["getCurrentTherapyState"]>
+>;
+
+/**
+ * What a read answered: its value; `refused` for a refusal, which a share or a caller without the
+ * scope gets by design; or null for a failure, which it logs.
+ */
+async function answerOf<T>(name: string, read: Promise<T>, refused: T): Promise<T | null> {
+  try {
+    return await read;
+  } catch (error) {
+    if (isRefusal(error)) return refused;
+    console.error(`Failed to load ${name}:`, error);
+    return null;
+  }
+}
+
+/** A backfill read's rows, or null for a failure. */
+function backfillRows<T>(name: string, read: Promise<{ data?: T[] }>): Promise<T[] | null> {
+  return answerOf(
+    `${name} backfill`,
+    read.then((r) => r.data ?? []),
+    []
+  );
+}
 
 // Module-level singleton instance
 let singletonStore: RealtimeStore | null = null;
@@ -199,6 +279,160 @@ export class RealtimeStore {
    * ({@link currentReadingLoaded}).
    */
   isReady = $state(false);
+
+  /**
+   * Whether each list's latest read failed, with no entry until it answers. A failed first read
+   * leaves the list empty, which a page must not draw as "none": it asks {@link readFailed}. A
+   * failed backfill leaves the rows the list holds, which are then known to lack what it missed. A
+   * later read or live update that lands clears it.
+   */
+  private failed = $state<Partial<Record<ReadList, boolean>>>({});
+
+  /** True when the latest read of any of these lists failed and nothing has answered it since. */
+  readFailed(...lists: ReadList[]): boolean {
+    return lists.some((list) => this.failed[list]);
+  }
+
+  private markLoaded(list: ReadList): void {
+    this.failed[list] = false;
+  }
+
+  /** A read that fails after something answered the list does not undo the answer. */
+  private markFailed(list: ReadList): void {
+    this.failed[list] ??= true;
+  }
+
+  /** A backfill misses data the list holds nothing of, so it fails a list that had answered. */
+  private markBackfillFailed(list: ReadList): void {
+    this.failed[list] = true;
+  }
+
+  /**
+   * Reads a list from `from` to `to` and returns what holds the answer, so a caller picks when it
+   * lands. The one path of a list's first read and of the re-read of a failed one.
+   */
+  private readList(list: RowList, from: string, to: string): Promise<() => void> {
+    const day = <T>(client: {
+      getAll(from: string, to: string, limit: number): Promise<{ data?: T[] }>;
+    }) => client.getAll(from, to, CARE_RECORD_CAP).then((r) => r.data ?? []);
+    switch (list) {
+      case "notifications":
+        return this.landing(list, notificationsClient().getNotifications(), (rows) =>
+          this.holdServedNotifications(rows)
+        );
+      case "boluses":
+        return this.landing(
+          list,
+          day(bolusClient()),
+          (rows) => (this.boluses = withUnseen(this.boluses, rows, CARE_RECORD_CAP))
+        );
+      case "carbIntakes":
+        return this.landing(
+          list,
+          day(carbIntakeClient()),
+          (rows) => (this.carbIntakes = withUnseen(this.carbIntakes, rows, CARE_RECORD_CAP))
+        );
+      case "bgChecks":
+        return this.landing(
+          list,
+          day(bgCheckClient()),
+          (rows) => (this.bgChecks = withUnseen(this.bgChecks, rows, CARE_RECORD_CAP))
+        );
+      case "notes":
+        return this.landing(
+          list,
+          day(noteClient()),
+          (rows) => (this.notes = withUnseen(this.notes, rows, CARE_RECORD_CAP))
+        );
+      case "deviceEvents":
+        return this.landing(
+          list,
+          day(deviceEventClient()),
+          (rows) => (this.deviceEvents = withUnseen(this.deviceEvents, rows, CARE_RECORD_CAP))
+        );
+      case "apsSnapshots":
+        return this.landing(
+          list,
+          apsSnapshotClient()
+            .getAll(from, to, APS_SNAPSHOT_CAP)
+            .then((r) => r.data ?? []),
+          (rows) => (this.apsSnapshots = withUnseen(this.apsSnapshots, rows, APS_SNAPSHOT_CAP))
+        );
+    }
+  }
+
+  private async landing<T>(
+    list: RowList,
+    read: Promise<T[]>,
+    hold: (rows: T[]) => void
+  ): Promise<() => void> {
+    const rows = await answerOf(list, read, []);
+    return () => (rows === null ? this.markFailed(list) : this.answer(list, rows, hold));
+  }
+
+  private answer<T>(list: RowList, rows: T[], hold: (rows: T[]) => void): void {
+    hold(rows);
+    this.markLoaded(list);
+  }
+
+  /**
+   * Reads the glucose window and returns what holds the answer, as {@link readList} does. The one
+   * path of the first read and of the re-read of a failed one.
+   */
+  private async readGlucose(from: string): Promise<() => void> {
+    const rows = await answerOf(
+      "glucose readings",
+      loadInitialGlucose(sensorGlucoseClient(), from),
+      []
+    );
+    return () => {
+      if (rows === null) return this.markFailed("glucose");
+      this.entries = withUnseenEntries(this.entries, rows, ENTRY_CAP);
+      this.markLoaded("glucose");
+    };
+  }
+
+  /**
+   * Reads the current therapy state and returns what holds the answer. A share host may not read
+   * it, so its callers keep it off one.
+   */
+  private async readTherapyState(): Promise<() => void> {
+    const answer = await answerOf<{ state: TherapyState | null }>(
+      "current therapy state",
+      currentTherapyStateClient()
+        .getCurrentTherapyState()
+        .then((state) => ({ state })),
+      // Stryker disable next-line ObjectLiteral: a refusal and a null state both read as no values
+      { state: null }
+    );
+    return () => {
+      if (answer === null) return this.markFailed("therapyState");
+      this.currentReservoir = answer.state?.reservoir ?? null;
+      this.currentLinkBatteryVoltage = answer.state?.linkBatteryVoltage ?? null;
+      this.chartThresholds = answer.state?.thresholds ?? null;
+      this.markLoaded("therapyState");
+    };
+  }
+
+  /**
+   * Reads again every list whose latest read failed. The rows merge with any a live update brought
+   * meanwhile, as do the readings. The notifications are replaced rather than merged, so their
+   * re-read lands only while the list is still failed: a newer read may have loaded it, with a push
+   * or a mark-read the older answer lacks. The trackers are re-read by `refreshTrackers` beside
+   * this.
+   */
+  private rereadFailedLists(): void {
+    const { oneDayAgo, to, glucoseFrom } = initialReadWindows(Date.now());
+    if (this.failed.glucose) void this.readGlucose(glucoseFrom).then((land) => land());
+    if (this.failed.therapyState) void this.refreshCurrentTherapyState();
+    for (const list of READ_LISTS) {
+      if (list === "trackers" || list === "glucose" || list === "therapyState") continue;
+      if (!this.failed[list]) continue;
+      void this.readList(list, oneDayAgo, to).then((land) => {
+        if (list !== "notifications" || this.failed.notifications) land();
+      });
+    }
+  }
 
   /**
    * True once the starting readings, loop snapshots and therapy state are applied; ahead of
@@ -318,7 +552,12 @@ export class RealtimeStore {
   /** Server-read last long-acting dose for the Basal pill, set by the authenticated layout. */
   calculatedBasalInjection = $state<V4BasalInjectionStatus | undefined>();
 
-  /** Latest pump reservoir (units), null when the pump reports no numeric level. */
+  /**
+   * Latest pump reservoir (units), null when the pump reports no numeric level or the read of the
+   * therapy state failed ({@link readFailed}). A pill with a null value is hidden, not drawn as
+   * "none": a failed read must not claim the pump reported nothing. The link battery voltage and
+   * the chart thresholds are null in the same cases.
+   */
   currentReservoir = $state<number | null>(null);
 
   /** Latest battery voltage of the uploader's link to the pump, null when none is reported. */
@@ -528,6 +767,7 @@ export class RealtimeStore {
           // so we can't trust lastEventReceived to be meaningful
           this.performBackfillIfNeeded(true);
           void this.refreshTrackers();
+          this.rereadFailedLists();
         } else {
           this.clearDisconnectNotice();
           console.log("[RealtimeStore] Page hidden, starting background polling...");
@@ -558,106 +798,45 @@ export class RealtimeStore {
         glucoseFrom,
       } = initialReadWindows(initialReadsClock(initialReadsStash(), Date.now()));
       const currentReading = Promise.all([
-        loadInitialGlucose(sensorGlucoseClient(), glucoseFrom),
-        apsSnapshotClient()
-          .getAll(oneDayAgo, now, APS_SNAPSHOT_CAP)
-          .then((r) => r.data ?? [])
-          .catch((e) => {
-            console.error("Failed to load apsSnapshots:", e);
-            return [];
-          }),
-        this.config.shareHost
-          ? Promise.resolve(null)
-          : currentTherapyStateClient()
-              .getCurrentTherapyState()
-              .catch((e) => {
-                console.error("Failed to load currentTherapyState:", e);
-                return null;
-              }),
+        this.readGlucose(glucoseFrom),
+        this.readList("apsSnapshots", oneDayAgo, now),
+        this.config.shareHost ? Promise.resolve(null) : this.readTherapyState(),
       ]);
       void this.readLegacyFallbacks();
       const rest = Promise.all([
         profileClient()
           .getProfileSummary()
           .catch(() => null),
-        trackersClient()
-          .getDefinitions()
-          .catch(() => null),
-        trackersClient()
-          .getActiveInstances()
-          .catch(() => null),
-        notificationsClient()
-          .getNotifications()
-          .catch(() => []),
-        bolusClient()
-          .getAll(oneDayAgo, now, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch((e) => {
-            console.error("Failed to load boluses:", e);
-            return [];
-          }),
-        carbIntakeClient()
-          .getAll(oneDayAgo, now, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch((e) => {
-            console.error("Failed to load carbIntakes:", e);
-            return [];
-          }),
-        bgCheckClient()
-          .getAll(oneDayAgo, now, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch((e) => {
-            console.error("Failed to load bgChecks:", e);
-            return [];
-          }),
-        noteClient()
-          .getAll(oneDayAgo, now, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch((e) => {
-            console.error("Failed to load notes:", e);
-            return [];
-          }),
-        deviceEventClient()
-          .getAll(oneDayAgo, now, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch((e) => {
-            console.error("Failed to load deviceEvents:", e);
-            return [];
-          }),
+        answerOf("tracker definitions", trackersClient().getDefinitions(), []),
+        answerOf("active trackers", trackersClient().getActiveInstances(), []),
+        Promise.all(
+          (
+            [
+              "notifications",
+              "boluses",
+              "carbIntakes",
+              "bgChecks",
+              "notes",
+              "deviceEvents",
+            ] as const
+          ).map((list) => this.readList(list, oneDayAgo, now))
+        ),
       ]);
       this.websocketClient.prefetchTicket();
       releaseInitialReads();
 
-      const [historicalEntries, historicalApsSnapshots, currentTherapyState] = await currentReading;
+      const [landGlucose, landApsSnapshots, landTherapyState] = await currentReading;
       // Defer state updates to a microtask to completely break out of the
       // current reactive cycle. This prevents effect_update_depth_exceeded errors
       // when components with PersistedState dependencies are also initializing.
       queueMicrotask(() => {
-        if (historicalEntries.length > 0) {
-          this.entries = newestFirst(historicalEntries);
-        }
-        if (historicalApsSnapshots.length > 0) {
-          this.apsSnapshots = newestFirst(historicalApsSnapshots);
-        }
-        if (currentTherapyState) {
-          this.currentReservoir = currentTherapyState.reservoir ?? null;
-          this.currentLinkBatteryVoltage = currentTherapyState.linkBatteryVoltage ?? null;
-          this.chartThresholds = currentTherapyState.thresholds ?? null;
-        }
+        landGlucose();
+        landApsSnapshots();
+        landTherapyState?.();
         this.currentReadingLoaded = true;
       });
 
-      const [
-        profileData,
-        trackerDefs,
-        trackerActive,
-        notifications,
-        historicalBoluses,
-        historicalCarbIntakes,
-        historicalBgChecks,
-        historicalNotes,
-        historicalDeviceEvents,
-      ] = await rest;
+      const [profileData, trackerDefs, trackerActive, landings] = await rest;
       await new Promise<void>((resolve) => afterNextPaint(resolve));
 
       if (profileData) {
@@ -670,29 +849,14 @@ export class RealtimeStore {
       if (trackerActive) {
         this.trackerInstances = trackerActive;
       }
-      if (notifications.length > 0) {
-        this.inAppNotifications = notifications;
-      }
-      if (historicalBoluses.length > 0) {
-        this.boluses = newestFirst(historicalBoluses);
-      }
-      if (historicalCarbIntakes.length > 0) {
-        this.carbIntakes = newestFirst(historicalCarbIntakes);
-      }
-      if (historicalBgChecks.length > 0) {
-        this.bgChecks = newestFirst(historicalBgChecks);
-      }
-      if (historicalNotes.length > 0) {
-        this.notes = newestFirst(historicalNotes);
-      }
-      if (historicalDeviceEvents.length > 0) {
-        this.deviceEvents = newestFirst(historicalDeviceEvents);
-      }
+      if (!trackerDefs || !trackerActive) this.markFailed("trackers");
+      for (const land of landings) land();
       this.isReady = true;
     } catch (error) {
       console.error("Failed to fetch historical data:", error);
       toast.error("Failed to load historical data");
       // Still mark as ready to unblock UI
+      for (const list of READ_LISTS) this.markFailed(list);
       this.currentReadingLoaded = true;
       this.isReady = true;
     }
@@ -800,22 +964,26 @@ export class RealtimeStore {
     this.markEventReceived();
 
     // Merge new entries with existing ones, avoiding duplicates
-    const newEntries = unseenEntries(this.entries, event.data);
+    const entries = withUnseenEntries(this.entries, event.data, ENTRY_CAP);
 
-    if (newEntries.length > 0) {
+    if (entries !== this.entries) {
       this.advanceBackfillCursor();
-      this.entries = [...this.entries, ...newEntries]
-        .sort((a, b) => (b.mills || 0) - (a.mills || 0))
-        .slice(0, 1000); // Keep last 1000 entries
+      this.entries = entries;
+      this.markLoaded("glucose");
     }
   }
 
   /** Apply a native record broadcast to the array its `recordType` names; the store holds no other. */
   private handleRecordEvent(action: StorageAction, event: StorageEvent): void {
     const windowStart = Date.now() - DAY_MS;
-    const apply = <T extends { id?: string; mills?: number }>(records: T[], cap: number): T[] => {
+    const apply = <T extends { id?: string; mills?: number }>(
+      list: ReadList,
+      records: T[],
+      cap: number
+    ): T[] => {
       const next = withRecordEvent<T>(records, action, event, windowStart, cap);
       if (next !== records) {
+        if (unseenById(records, next).length > 0) this.markLoaded(list);
         this.treatmentRevision++;
         if (action !== "delete") this.advanceBackfillCursor();
       }
@@ -823,23 +991,23 @@ export class RealtimeStore {
     };
     switch (event.recordType) {
       case "bolus":
-        this.boluses = apply<Bolus>(this.boluses, CARE_RECORD_CAP);
+        this.boluses = apply<Bolus>("boluses", this.boluses, CARE_RECORD_CAP);
         break;
       case "carbIntake":
-        this.carbIntakes = apply<CarbIntake>(this.carbIntakes, CARE_RECORD_CAP);
+        this.carbIntakes = apply<CarbIntake>("carbIntakes", this.carbIntakes, CARE_RECORD_CAP);
         break;
       case "bgCheck":
-        this.bgChecks = apply<BGCheck>(this.bgChecks, CARE_RECORD_CAP);
+        this.bgChecks = apply<BGCheck>("bgChecks", this.bgChecks, CARE_RECORD_CAP);
         break;
       case "note":
-        this.notes = apply<Note>(this.notes, CARE_RECORD_CAP);
+        this.notes = apply<Note>("notes", this.notes, CARE_RECORD_CAP);
         break;
       case "deviceEvent":
-        this.deviceEvents = apply<DeviceEvent>(this.deviceEvents, CARE_RECORD_CAP);
+        this.deviceEvents = apply<DeviceEvent>("deviceEvents", this.deviceEvents, CARE_RECORD_CAP);
         this.scheduleLegacyFallbacksRefresh();
         break;
       case "apsSnapshot":
-        this.apsSnapshots = apply<ApsSnapshot>(this.apsSnapshots, APS_SNAPSHOT_CAP);
+        this.apsSnapshots = apply<ApsSnapshot>("apsSnapshots", this.apsSnapshots, APS_SNAPSHOT_CAP);
         break;
     }
   }
@@ -862,9 +1030,7 @@ export class RealtimeStore {
 
       if (!exists) {
         this.advanceBackfillCursor();
-        this.deviceStatuses = [doc, ...this.deviceStatuses]
-          .sort((a, b) => (b.mills || 0) - (a.mills || 0))
-          .slice(0, 100);
+        this.deviceStatuses = newestCapped([doc, ...this.deviceStatuses], DEVICE_STATUS_CAP);
       }
 
       this.scheduleDecompositionRefresh();
@@ -896,9 +1062,8 @@ export class RealtimeStore {
 
     if (additions.length > 0) {
       this.advanceBackfillCursor();
-      this.entries = [...additions.reverse(), ...this.entries]
-        .sort((a, b) => (b.mills || 0) - (a.mills || 0))
-        .slice(0, 1000);
+      this.entries = newestCapped([...additions.reverse(), ...this.entries], ENTRY_CAP);
+      this.markLoaded("glucose");
     }
   }
 
@@ -1000,17 +1165,14 @@ export class RealtimeStore {
   private async readTrackers(retry = true): Promise<void> {
     const read = ++this.trackersStarted;
     const mutations = this.trackerMutations;
-    let definitions: TrackerDefinitionDto[];
-    let instances: TrackerInstanceDto[];
-    try {
-      [definitions, instances] = await Promise.all([
-        trackersClient().getDefinitions(),
-        trackersClient().getActiveInstances(),
-      ]);
-    } catch (error) {
-      console.error("Failed to refresh trackers:", error);
-      return;
-    }
+    const refused: [TrackerDefinitionDto[], TrackerInstanceDto[]] = [[], []];
+    const answer = await answerOf(
+      "trackers",
+      Promise.all([trackersClient().getDefinitions(), trackersClient().getActiveInstances()]),
+      refused
+    );
+    if (answer === null) return;
+    const [definitions, instances] = answer;
     if (read <= this.trackersApplied) return;
     if (mutations !== this.trackerMutations) {
       if (retry) await this.readTrackers(false);
@@ -1019,6 +1181,7 @@ export class RealtimeStore {
     this.trackersApplied = read;
     this.trackerDefinitions = definitions;
     this.trackerInstances = instances;
+    this.markLoaded("trackers");
     this.trackerHistoryRevision++;
   }
 
@@ -1181,6 +1344,10 @@ export class RealtimeStore {
     } catch {
       return;
     }
+    if (this.failed.notifications) {
+      this.answer("notifications", served, (rows) => this.holdServedNotifications(rows));
+      return;
+    }
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup for this merge; nothing renders from it
     const actions = new Map(served.map((n) => [n.id, n.actions]));
     const withServed = (n: InAppNotificationDto) =>
@@ -1189,6 +1356,16 @@ export class RealtimeStore {
     for (const [id, pending] of Object.entries(this.pendingRemovals)) {
       this.pendingRemovals[id] = withServed(pending);
     }
+  }
+
+  /**
+   * Holds the list the server serves, less the notifications this session is dismissing or
+   * archived.
+   */
+  private holdServedNotifications(served: InAppNotificationDto[]): void {
+    this.inAppNotifications = served.filter(
+      (n) => !(n.id && (n.id in this.pendingRemovals || this.archivedIds.includes(n.id)))
+    );
   }
 
   /** Adds a notification not yet listed; false when it already was. */
@@ -1456,14 +1633,7 @@ export class RealtimeStore {
   /** Re-read the pump reservoir and chart thresholds from the current therapy state. */
   private async refreshCurrentTherapyState(): Promise<void> {
     if (this.config.shareHost) return;
-    try {
-      const therapyState = await currentTherapyStateClient().getCurrentTherapyState();
-      this.currentReservoir = therapyState?.reservoir ?? null;
-      this.currentLinkBatteryVoltage = therapyState?.linkBatteryVoltage ?? null;
-      this.chartThresholds = therapyState?.thresholds ?? null;
-    } catch {
-      // Non-critical — the reservoir pill and thresholds keep their last values until the next refresh.
-    }
+    (await this.readTherapyState())();
   }
 
   /** Fetch the most recent APS snapshots and merge any new ones into the store. */
@@ -1473,12 +1643,7 @@ export class RealtimeStore {
       const result = await apsSnapshotClient().getAll(from, to, 5);
       const snapshots = result.data ?? [];
       if (snapshots.length === 0) return;
-      const added = unseenById(this.apsSnapshots, snapshots);
-      if (added.length > 0) {
-        this.apsSnapshots = [...added, ...this.apsSnapshots]
-          .sort((a, b) => (b.mills || 0) - (a.mills || 0))
-          .slice(0, APS_SNAPSHOT_CAP);
-      }
+      this.apsSnapshots = withUnseen(this.apsSnapshots, snapshots, APS_SNAPSHOT_CAP);
     } catch {
       // Non-critical — pills will update on next backfill
     }
@@ -1517,131 +1682,85 @@ export class RealtimeStore {
     try {
       // Fetch all data types since last received using existing API methods
       const reservoirRefresh = this.refreshCurrentTherapyState();
-      const [
-        entries,
-        deviceStatuses,
-        boluses,
-        carbIntakes,
-        bgChecks,
-        notes,
-        devEvents,
-        newApsSnapshots,
-      ] = await Promise.all([
-        sensorGlucoseClient()
-          .getTrusted(backfillFromDate, nowDate, 1000)
-          .then((r) => (r.data ?? []).map(sensorGlucoseToEntry))
-          .catch((): Entry[] => []),
-        Promise.resolve<DeviceStatus[]>([]),
-        bolusClient()
-          .getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch(() => []),
-        carbIntakeClient()
-          .getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch(() => []),
-        bgCheckClient()
-          .getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch(() => []),
-        noteClient()
-          .getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch(() => []),
-        deviceEventClient()
-          .getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
-          .then((r) => r.data ?? [])
-          .catch(() => []),
-        apsSnapshotClient()
-          .getAll(backfillFromDate, nowDate, 20)
-          .then((r) => r.data ?? [])
-          .catch(() => []),
-      ]);
+      const [entries, boluses, carbIntakes, bgChecks, notes, devEvents, newApsSnapshots] =
+        await Promise.all([
+          answerOf(
+            "glucose backfill",
+            sensorGlucoseClient()
+              .getTrusted(backfillFromDate, nowDate, ENTRY_CAP)
+              .then((r) => (r.data ?? []).map(sensorGlucoseToEntry)),
+            []
+          ),
+          backfillRows("boluses", bolusClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)),
+          backfillRows(
+            "carbIntakes",
+            carbIntakeClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
+          ),
+          backfillRows(
+            "bgChecks",
+            bgCheckClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
+          ),
+          backfillRows("notes", noteClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)),
+          backfillRows(
+            "deviceEvents",
+            deviceEventClient().getAll(backfillFromDate, nowDate, CARE_RECORD_CAP)
+          ),
+          backfillRows("apsSnapshots", apsSnapshotClient().getAll(backfillFromDate, nowDate, 20)),
+        ]);
       await reservoirRefresh;
 
       let backfilledCount = 0;
 
-      // Merge entries
-      if (entries && entries.length > 0) {
-        const newEntries = unseenEntries(this.entries, entries);
-        if (newEntries.length > 0) {
-          this.entries = [...this.entries, ...newEntries]
-            .sort((a, b) => (b.mills || 0) - (a.mills || 0))
-            .slice(0, 1000);
-          backfilledCount += newEntries.length;
-        }
+      if (entries === null) {
+        this.markBackfillFailed("glucose");
+      } else if (entries.length > 0) {
+        this.markLoaded("glucose");
+        backfilledCount += unseenEntries(this.entries, entries).length;
+        this.entries = withUnseenEntries(this.entries, entries, ENTRY_CAP);
       }
 
-      // Merge device statuses (filter by timestamp since API doesn't support find query)
-      if (deviceStatuses && deviceStatuses.length > 0) {
-        const newStatuses = deviceStatuses.filter(
-          (newStatus: DeviceStatus) =>
-            (newStatus.mills || 0) >= backfillFrom &&
-            !this.deviceStatuses.some((existing) => existing._id === newStatus._id)
-        );
-        if (newStatuses.length > 0) {
-          this.deviceStatuses = [...this.deviceStatuses, ...newStatuses]
-            .sort((a, b) => (b.mills || 0) - (a.mills || 0))
-            .slice(0, 100);
-          backfilledCount += newStatuses.length;
-        }
-      }
-
-      // Merge v4 records
-      if (boluses && boluses.length > 0) {
-        const newBoluses = unseenById(this.boluses, boluses);
-        if (newBoluses.length > 0) {
-          this.boluses = [...this.boluses, ...newBoluses]
-            .sort((a, b) => (b.mills || 0) - (a.mills || 0))
-            .slice(0, CARE_RECORD_CAP);
-          backfilledCount += newBoluses.length;
-        }
-      }
-      if (carbIntakes && carbIntakes.length > 0) {
-        const newCarbs = unseenById(this.carbIntakes, carbIntakes);
-        if (newCarbs.length > 0) {
-          this.carbIntakes = [...this.carbIntakes, ...newCarbs]
-            .sort((a, b) => (b.mills || 0) - (a.mills || 0))
-            .slice(0, CARE_RECORD_CAP);
-          backfilledCount += newCarbs.length;
-        }
-      }
-      if (bgChecks && bgChecks.length > 0) {
-        const newBg = unseenById(this.bgChecks, bgChecks);
-        if (newBg.length > 0) {
-          this.bgChecks = [...this.bgChecks, ...newBg]
-            .sort((a, b) => (b.mills || 0) - (a.mills || 0))
-            .slice(0, CARE_RECORD_CAP);
-          backfilledCount += newBg.length;
-        }
-      }
-      if (notes && notes.length > 0) {
-        const newNotes = unseenById(this.notes, notes);
-        if (newNotes.length > 0) {
-          this.notes = [...this.notes, ...newNotes]
-            .sort((a, b) => (b.mills || 0) - (a.mills || 0))
-            .slice(0, CARE_RECORD_CAP);
-          backfilledCount += newNotes.length;
-        }
-      }
-      if (devEvents && devEvents.length > 0) {
-        const newDevEvents = unseenById(this.deviceEvents, devEvents);
-        if (newDevEvents.length > 0) {
-          this.deviceEvents = [...this.deviceEvents, ...newDevEvents]
-            .sort((a, b) => (b.mills || 0) - (a.mills || 0))
-            .slice(0, CARE_RECORD_CAP);
-          backfilledCount += newDevEvents.length;
-        }
-      }
-
-      if (newApsSnapshots && newApsSnapshots.length > 0) {
-        const addedSnapshots = unseenById(this.apsSnapshots, newApsSnapshots);
-        if (addedSnapshots.length > 0) {
-          this.apsSnapshots = [...this.apsSnapshots, ...addedSnapshots]
-            .sort((a, b) => (b.mills || 0) - (a.mills || 0))
-            .slice(0, APS_SNAPSHOT_CAP);
-        }
-      }
+      backfilledCount += this.backfillList(
+        "boluses",
+        this.boluses,
+        boluses,
+        CARE_RECORD_CAP,
+        (rows) => (this.boluses = rows)
+      );
+      backfilledCount += this.backfillList(
+        "carbIntakes",
+        this.carbIntakes,
+        carbIntakes,
+        CARE_RECORD_CAP,
+        (rows) => (this.carbIntakes = rows)
+      );
+      backfilledCount += this.backfillList(
+        "bgChecks",
+        this.bgChecks,
+        bgChecks,
+        CARE_RECORD_CAP,
+        (rows) => (this.bgChecks = rows)
+      );
+      backfilledCount += this.backfillList(
+        "notes",
+        this.notes,
+        notes,
+        CARE_RECORD_CAP,
+        (rows) => (this.notes = rows)
+      );
+      backfilledCount += this.backfillList(
+        "deviceEvents",
+        this.deviceEvents,
+        devEvents,
+        CARE_RECORD_CAP,
+        (rows) => (this.deviceEvents = rows)
+      );
+      this.backfillList(
+        "apsSnapshots",
+        this.apsSnapshots,
+        newApsSnapshots,
+        APS_SNAPSHOT_CAP,
+        (rows) => (this.apsSnapshots = rows)
+      );
 
       this.backfillCursor = backfillTo;
 
@@ -1657,6 +1776,28 @@ export class RealtimeStore {
     } finally {
       this.isSyncing = false;
     }
+  }
+
+  /**
+   * Merges a backfill's rows into a held array and returns how many the array did not hold. A
+   * failed read (null) marks the list failed and merges nothing. An empty answer covers only the
+   * backfill's window, not what a failed read missed, so it leaves a failed mark in place.
+   */
+  private backfillList<T extends { id?: string; mills?: number }>(
+    list: RowList,
+    held: T[],
+    read: T[] | null,
+    cap: number,
+    hold: (rows: T[]) => void
+  ): number {
+    if (read === null) {
+      this.markBackfillFailed(list);
+      return 0;
+    }
+    if (read.length === 0) return 0;
+    this.markLoaded(list);
+    hold(withUnseen(held, read, cap));
+    return unseenById(held, read).length;
   }
 
   /** Any realtime event, whether or not it changed a held array. */
