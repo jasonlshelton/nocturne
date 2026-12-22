@@ -156,6 +156,13 @@ public class Treatment : ProcessableDocumentBase
     }
 
     /// <summary>
+    /// The doses the Nightscout document this was read from holds and this does not. Each reads as null here, as a
+    /// dose the document leaves out does. Set by the reads of a Nightscout site alone; never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public UnreadDoses UnreadDoses { get; set; }
+
+    /// <summary>
     /// Protein content in grams
     /// </summary>
     [JsonPropertyName("protein")]

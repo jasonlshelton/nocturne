@@ -31,6 +31,7 @@ namespace Nocturne.Infrastructure.Data.Repositories.V4;
 public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, SensorGlucoseEntity>, ISensorGlucoseRepository
 {
     private readonly IGlucoseReadingBroadcaster? _readingBroadcaster;
+    private readonly TimeProvider _time;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SensorGlucoseRepository"/> class.
@@ -40,18 +41,21 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         IDuplicateLinker linker,
         IAuditContext auditContext,
         ILogger<SensorGlucoseRepository> logger,
+        TimeProvider time,
         IRecordChangePublisher? changes = null,
         IDataEventSink<Entry>? entrySink = null,
         IGlucoseReadingBroadcaster? readingBroadcaster = null
     )
         : base(contextFactory, auditContext, logger, changes, entrySink, linker)
     {
+        _time = time;
         _readingBroadcaster = readingBroadcaster;
     }
 
     /// <summary>
-    /// Relays the created readings newer than the tenant's last reading, so a restore, a gap-fill
-    /// or a late upload of older history never reaches a client as the current reading.
+    /// Relays the created readings newer than the tenant's last reading and no later than
+    /// <see cref="DeviceClockSkew.LatestCredible"/>, so a restore, a gap-fill, a late upload of older
+    /// history or a reading stamped hours ahead never reaches a client as the current reading.
     /// </summary>
     /// <remarks>
     /// Runs inside the write, before <see cref="AdvanceTenantLastReadingAsync"/> moves the tenant's
@@ -78,11 +82,12 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             return;
         }
 
-        var newer = lastReadingAt is { } last
-            ? visibleCreated.Where(r => r.Timestamp > last).ToList()
-            : visibleCreated;
-        if (newer.Count > 0)
-            await _readingBroadcaster.BroadcastAsync(newer, ct);
+        var latestCredibleMills = DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime).ToMills();
+        var current = visibleCreated
+            .Where(r => r.Mills <= latestCredibleMills && (lastReadingAt is not { } last || r.Timestamp > last))
+            .ToList();
+        if (current.Count > 0)
+            await _readingBroadcaster.BroadcastAsync(current, ct);
     }
 
     /// <inheritdoc />
@@ -474,9 +479,10 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
 
     /// <inheritdoc />
     protected override async Task<BulkWrite<SensorGlucose>> BulkWriteAsync(
-        List<SensorGlucose> records, WriteOrigin origin, bool updateByLegacyId, CancellationToken ct)
+        List<SensorGlucose> records, WriteOrigin origin, bool updateByLegacyId, IReadOnlyList<ReplacedRecords> replaced,
+        CancellationToken ct)
     {
-        var written = await base.BulkWriteAsync(records, origin, updateByLegacyId, ct);
+        var written = await base.BulkWriteAsync(records, origin, updateByLegacyId, replaced, ct);
         await AdvanceTenantLastReadingAsync([.. written], ct);
         return written;
     }
@@ -503,8 +509,7 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
         // skew, a double-applied timezone offset) would otherwise pin the column ahead of now
         // for good — and the staleness/signal-loss evaluators compare "now - LastReadingAt",
         // so a pinned-future value silently disables the alerts that watch for silence.
-        var now = DateTime.UtcNow;
-        newest = TimeBounds.Earlier(now, newest);
+        newest = TimeBounds.Earlier(_time.GetUtcNow().UtcDateTime, newest);
 
         try
         {

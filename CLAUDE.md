@@ -203,21 +203,24 @@ Domain models use **mills-first** timestamps. `Entry.Mills` (Unix milliseconds) 
 Every sign-in a person makes (passkey, OIDC, TOTP code, invite, creation link, first-run setup)
 completes through `SignInCompletion` (`Services/Auth/SignInCompletion.cs`): admission, the
 second-factor gate, the session, last-login and the `Login` audit row, in that order.
-`ApplySignInAsync` turns its outcome into cookies. `SessionIssueAllowlistTests` pins who else
-may call `IssueSessionAsync` (login handoff, the demo member, the dev-only controllers), who names
-the `Login` code the handoff redeems, who holds the `refresh_tokens` store or writes a row, and who
-mints an access token. `SignInCompletionAllowlistTests` pins who writes last-login, the `Login` row,
-a step-up token or the session cookies, and who builds the attempt, the admissions and the
-second-factor proof the module takes on trust. When one fires, send the new path through
-`SignInCompletion` and allowlist it with its reason: the proof it holds, or why it is not a
-person's sign-in.
+`ApplySignInAsync` turns its outcome into cookies. A first passkey (access request, member invite,
+creation link, first-run setup) is enrolled through `PasskeyEnrolment`, which stores it, runs the
+flow's join, signs in through `SignInCompletion`, makes the first recovery codes and has the cookies
+written, in that order; what it undoes follows from the `EnrolmentStanding` the join answers with,
+never from the flow. `SessionIssueAllowlistTests` pins who else may call `IssueSessionAsync` (login
+handoff, the demo member, the dev-only controllers), who names the `Login` code the handoff redeems,
+who holds the `refresh_tokens` store or writes a row, and who mints an access token.
+`SignInCompletionAllowlistTests` pins who writes last-login, the `Login` row, a step-up token or the
+session cookies, and who builds the attempt, the admissions and the second-factor proof the module
+takes on trust. When one fires, send the new path through `SignInCompletion` and allowlist it with
+its reason: the proof it holds, or why it is not a person's sign-in.
 
 ## Database
 
 - **PostgreSQL** via Entity Framework Core: a squashed baseline plus every migration since the last release (see [Migration baseline](#migration-baseline))
 - Domain models → Database entities via mappers in `Infrastructure.Data/Mappers/`
 - EF migrations live in `Nocturne.Infrastructure.Data.Migrations`, which no project references at compile time; the API loads it at runtime from its output directory (so `dotnet watch` never loads the migration Designer files). `dotnet watch` does not see that directory, so after adding a migration restart the API: `aspire resource nocturne-api restart`
-- Database work before the API serves lives in `DatabaseStartup` (`Services/Database/`), as the steps of a `DatabaseSteps`. `ApplyAsync` is what brings the database up to a build: migrations, the reconcilers derived from code, the configuration check, and the data passes that rewrite rows into the format the build reads. The `migrate` verb runs it alone and exits 1 when any part did not finish. A start runs every part of it in both modes but the migrations, which `PostgreSql:StartupMigrations=Verify` only checks, and under Verify refuses to serve when a data pass did not finish. A database a newer build migrated (an applied migration newer than the build's newest) keeps that build's reconcilers and rows; an applied migration the build lacks that is older than its newest was removed from the code, and is only named in a warning. `StartAsync` adds what belongs to the process (interrupted jobs, under Apply only; OIDC sync). New work that changes the database for a build is a step of `ApplyAsync`; a part that can leave work undone reports it, since a log line saying "the next start" is true only if something runs it then
+- Database work before the API serves lives in `DatabaseStartup` (`Services/Database/`), as the steps of a `DatabaseSteps`. `ApplyAsync` is what brings the database up to a build: migrations, the reconcilers derived from code, the configuration check, and the data passes that rewrite rows into the format the build reads. The `migrate` verb runs it alone and exits 1 when any part did not finish. A start runs every part of it in both modes but the migrations, which `PostgreSql:StartupMigrations=Verify` only checks, and under Verify refuses to serve when a data pass did not finish. A database a newer build migrated (an applied migration newer than the build's newest) keeps that build's reconcilers and rows; an applied migration the build lacks that is older than its newest was removed from the code, and is only named in a warning. `StartAsync` adds what belongs to the process (connector resets an older version left live, under Verify only once they are 6 hours old; OIDC sync). New work that changes the database for a build is a step of `ApplyAsync`; a part that can leave work undone reports it, since a log line saying "the next start" is true only if something runs it then
 - Tables use snake_case (`entries`, `treatments`)
 - UUID v7 for new records; `OriginalId` preserved for MongoDB migration compatibility
 - Row Level Security for multitenancy
@@ -311,8 +314,14 @@ ten rows. On tables without statistics, as after a first large import or a resto
 tens to hundreds of times longer from that tenth run, and a lock that joins its array can pass the
 statement timeout. A transaction that filters by an id list as long as the data (a source's rows, a
 chunk of them, the groups they lead) calls `ArrayFilterPlans.PlanForEachArrayAsync` first, which plans
-the rest of that transaction for its values (`SET LOCAL plan_cache_mode`). The soft delete, the restore
-and the flag repair do. A filter by a handful of values needs nothing: no plan hashes fewer than nine.
+the rest of that transaction for its values (`SET LOCAL plan_cache_mode`). The soft delete, the restore,
+the flag repair, the dedup merges and the prune of single links do. A filter by a handful of values needs
+nothing: no plan hashes fewer than nine. A long read with no transaction goes through
+`ReadPlannedForAsync`, which opens one for it, as the flag audit does for each page.
+The duplicate lookups of a page (`GroupLinksAsync`, `LiveMembersAsync`, `GoneIdentitiesAsync`,
+`ReachedSpansAsync`) open such a transaction themselves, from 100 ids
+(`ArrayFilterPlans.PlannedLookupLength`). `LookUpPlannedForAsync`, which they use, leaves a transaction
+that is already open as it is.
 
 ### Unique indexes over existing data
 

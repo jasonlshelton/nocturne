@@ -3,6 +3,7 @@ import {
   type BasalDeliveryOrigin,
   type MissingTherapySetting,
   type DeviceEventType,
+  type LegacyConsumableKind,
   type SystemEventType,
   type StateSpanCategory,
   type ChartSpanKind,
@@ -11,7 +12,7 @@ import {
 } from "../enums.js";
 import type { ProfileActivationDto } from "../dto.js";
 import type { ForecastLinePoint, PredictionData } from "../predictions.js";
-import { STALE_THRESHOLD_MS } from "../staleness.js";
+import { PUMP_SYNC_STALE_MS } from "../staleness.js";
 import type { TransformedChartData } from "../transform.js";
 import { lineHeightAt } from "./line-height.js";
 import { TREATMENT_PROXIMITY_MS } from "./proximity.js";
@@ -74,6 +75,7 @@ export interface CarbMarkerData {
 export interface DeviceEventMarkerData {
   time: Date;
   eventType?: DeviceEventType;
+  renewal?: LegacyConsumableKind;
   color: string;
   treatmentId?: string;
   isInferred?: boolean;
@@ -562,7 +564,7 @@ export function createChartDataView(
     const rangeEndTime = displayDateRange.to.getTime();
     const timeSinceLastUpdate = rangeEndTime - lastPumpSyncTime;
     const rangeStartTime = displayDateRange.from.getTime();
-    if (timeSinceLastUpdate > STALE_THRESHOLD_MS && lastPumpSyncTime >= rangeStartTime) {
+    if (timeSinceLastUpdate > PUMP_SYNC_STALE_MS && lastPumpSyncTime >= rangeStartTime) {
       return dateSpan(lastPumpSyncTime, rangeEndTime);
     }
     return null;

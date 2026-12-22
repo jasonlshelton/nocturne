@@ -25,7 +25,6 @@
   import * as ToggleGroup from "#lib/components/ui/toggle-group/index.js";
   import { getGlucoseStatusClass } from "#lib/utils/glucose-status.js";
   import { getUiSettings } from "#lib/api/ui-settings.remote.js";
-  import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import {
     formatGlucoseDelta,
     bgLabel,
@@ -35,7 +34,11 @@
     bgText,
   } from "#lib/utils/formatting.js";
   import Clock from "@lucide/svelte/icons/clock";
-  import { displayedGlucose } from "#lib/stores/current-glucose-status.svelte.js";
+  import {
+    displayedGlucose,
+    isCurrentReadingStale,
+  } from "#lib/stores/current-glucose-status.svelte.js";
+  import { statusPills } from "#lib/stores/status-pills.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
@@ -58,6 +61,7 @@
   let { showPills = true, layout = "default" }: ComponentProps = $props();
 
   const realtimeStore = getRealtimeStore();
+  const pills = $derived(statusPills(realtimeStore, realtimeStore.now));
   const uiSettingsQuery = getUiSettings();
 
   // Trackers show only while the tenant's tracker pill switch is on.
@@ -89,7 +93,7 @@
   const currentTime = $derived(new Date(realtimeStore.now));
 
   // Stale and connection status
-  const isStale = $derived(currentTime.getTime() - lastUpdated > STALE_THRESHOLD_MS);
+  const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
 
   const isLoading = $derived(value === null && !realtimeStore.currentReadingLoaded);
@@ -197,22 +201,18 @@
           >{announcement}</span
         >
         <div class="ns-major-pills">
-          <span data-pill-flip class="contents">
-            <StatusPill value={displayBgDelta} label={bgLabel(units)} showPopover={false} />
-          </span>
+          {#if displayBgDelta}
+            <span data-pill-flip class="contents">
+              <StatusPill value={displayBgDelta} label={bgLabel(units)} showPopover={false} />
+            </span>
+          {/if}
           {#if railItems.includes(RailItemId.Iob)}
-            <IOBPill
-              data={realtimeStore.pillsData.iob}
-              noInsulinActionTime={realtimeStore.noInsulinActionTime}
-            />
+            <IOBPill data={pills.iob} noInsulinActionTime={pills.noInsulinActionTime} />
           {/if}
         </div>
         <div class="ns-minor-pills">
           {#if railItems.includes(RailItemId.Cob)}
-            <COBPill
-              data={realtimeStore.pillsData.cob}
-              cobMissingSettings={realtimeStore.cobMissingSettings}
-            />
+            <COBPill data={pills.cob} cobMissingSettings={pills.cobMissingSettings} />
           {/if}
           {#if railItems.includes(RailItemId.Trackers)}
             <TrackerPillBar
@@ -225,7 +225,7 @@
             />
           {/if}
           {#if railItems.includes(RailItemId.Basal)}
-            <BasalPill data={realtimeStore.pillsData.basal} />
+            <BasalPill data={pills.basal} />
           {/if}
         </div>
       </div>
@@ -257,7 +257,7 @@
             />
           {/if}
           {#if railItems.includes(RailItemId.Loop)}
-            <LoopPill data={realtimeStore.pillsData.loop} variant="nightscout" />
+            <LoopPill data={pills.loop} variant="nightscout" />
           {/if}
         </div>
         <div class="ns-focus-range" data-ns-focus-range>

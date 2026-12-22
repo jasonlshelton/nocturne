@@ -3,13 +3,9 @@
   import { createRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { BROWSER_SOCKET_TIMING } from "#lib/websocket/socket-options.js";
   import {
-    calculatedBasalInjection,
-    calculatedCob,
-    calculatedIob,
-    noInsulinActionTime,
-    cobMissingSettings,
     displayedGlucose,
-    refreshSummaryOnNewReading,
+    keepSummaryFresh,
+    isCurrentReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { createAuthStore } from "#lib/stores/auth-store.svelte.js";
@@ -64,7 +60,6 @@
   import CoachParamHandler from "#lib/coach-marks/CoachParamHandler.svelte";
   import CoachTakeover from "#lib/coach-marks/CoachTakeover.svelte";
   import { createTakeoverQueue } from "#lib/takeovers/takeover-queue.svelte.js";
-  import { STALE_THRESHOLD_MS } from "@nocturne/charts/core";
   import ChartPrintPatterns from "#lib/components/charts/print/ChartPrintPatterns.svelte";
 
   interface Props {
@@ -88,26 +83,18 @@
   const tenantless: boolean = data.tenantless === true;
 
   const realtimeStore = createRealtimeStore(config);
+  if (browser) realtimeStore.grantedScopes = () => data.effectivePermissions;
   // Started while this layout initialises, ahead of the page beneath it: effects run only once
   // the whole tree has hydrated, so the effect below would issue these reads a long task later.
   // svelte-ignore state_referenced_locally
   if (browser && data.canViewRealtimeData) realtimeStore.initialize();
-  refreshSummaryOnNewReading(
-    () => realtimeStore.currentEntry?.mills,
-    () => data.canViewRealtimeData
+  // The server refuses the summary to a share with none of these, so asking would only repeat the refusal.
+  const shareSummaryScopes = ["glucose.read", "treatments.read", "devices.read"];
+  const summaryServed = $derived(
+    !data.isShareHost ||
+      shareSummaryScopes.some((scope) => satisfiesScope(data.effectivePermissions, scope))
   );
-  $effect(() => {
-    const canViewTreatments =
-      data.canViewRealtimeData &&
-      satisfiesScope(data.effectivePermissions ?? [], "treatments.read");
-    realtimeStore.calculatedIob = canViewTreatments ? calculatedIob() : undefined;
-    realtimeStore.noInsulinActionTime = canViewTreatments && noInsulinActionTime();
-    realtimeStore.cobMissingSettings = canViewTreatments ? cobMissingSettings() : [];
-    realtimeStore.calculatedCob = canViewTreatments ? calculatedCob() : undefined;
-    realtimeStore.calculatedBasalInjection = canViewTreatments
-      ? calculatedBasalInjection()
-      : undefined;
-  });
+  keepSummaryFresh(realtimeStore, () => data.canViewRealtimeData && summaryServed);
   const authStore = createAuthStore(); // Initialize auth store in context
   refreshOnVisible(
     createShellRevalidator(
@@ -227,15 +214,11 @@
     ready: () => !data.canViewRealtimeData || realtimeStore.currentReadingLoaded,
   });
 
-  // Track current time for stale calculation - use shared store
-  const now = $derived(realtimeStore.now);
-
   // Reactive updates when glucose changes or settings change
-  const lastUpdated = $derived(realtimeStore.lastUpdated);
   const timeSinceReading = $derived(realtimeStore.timeSinceReading);
 
   const isDisconnected = $derived(realtimeStore.connectionUnavailable);
-  const isStale = $derived(now - lastUpdated > STALE_THRESHOLD_MS);
+  const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const glucose = displayedGlucose(realtimeStore);
 
   $effect(() => {

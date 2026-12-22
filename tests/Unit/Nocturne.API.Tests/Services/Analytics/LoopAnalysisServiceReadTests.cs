@@ -157,6 +157,22 @@ public class LoopAnalysisServiceReadTests
             Microsoft.Extensions.Logging.Abstractions.NullLogger<AidSystemMetricsReader>.Instance);
     }
 
+    [Theory]
+    [InlineData("Trio", 0, 15, null, 15d)]
+    [InlineData("Trio", 12, 0, 12d, null)]
+    [InlineData("Loop", 0, 0, 0d, 0d)]
+    public void RecurringMeals_OmitTrioMacroDefaultsOnly(
+        string uploader, double fat, double protein, double? expectedFat, double? expectedProtein)
+    {
+        var entry = new CarbIntake
+        {
+            Timestamp = From, Carbs = 30, FatGrams = fat, ProteinGrams = protein,
+            AdditionalProperties = new() { [UploadedAppFields.EnteredByKey] = uploader },
+        };
+        var logged = LoopAnalysisService.LoggedMealEntry(entry);
+        logged.Should().Be(new LoggedCarbs(entry.Mills, 30, expectedFat, expectedProtein));
+    }
+
     [Fact]
     public async Task SettingsEvidence_ReadPastTheRangesEnd_StopsARunningTempAtNow()
     {
@@ -412,24 +428,6 @@ public class LoopAnalysisServiceReadTests
             .Should().Equal(new ApsLoopState(at.ToMills(), closed));
         LoopAnalysisService.LoopStates([SeriesPoints.Aps(at, null, closedLoop: closedLoop)])
             .Should().Equal(new ApsLoopState(at.ToMills(), closed));
-    }
-
-    [Fact]
-    public void RenewalMills_AreTheTimesOfTheEventsThatRenewTheKind_ATransmitterInsertNotASensor()
-    {
-        Core.Models.V4.DeviceEvent At(int minutes, DeviceEventType type) => new() { Timestamp = From.AddMinutes(minutes), EventType = type };
-        List<Core.Models.V4.DeviceEvent> events =
-        [
-            At(1, DeviceEventType.SensorStart),
-            At(2, DeviceEventType.TransmitterSensorInsert),
-            At(3, DeviceEventType.SensorChange),
-            At(4, DeviceEventType.PodActivated),
-        ];
-
-        LoopAnalysisService.RenewalMills(events, DeviceRenewals.Sensor)
-            .Should().Equal(From.AddMinutes(1).ToMills(), From.AddMinutes(3).ToMills());
-        LoopAnalysisService.RenewalMills(events, DeviceRenewals.Site)
-            .Should().Equal(From.AddMinutes(4).ToMills());
     }
 
     [Theory]

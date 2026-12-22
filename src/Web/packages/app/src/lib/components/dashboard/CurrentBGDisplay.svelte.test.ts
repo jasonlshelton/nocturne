@@ -14,7 +14,6 @@ const { now, store, settings } = vi.hoisted(() => {
     store: {
       currentBG: 123,
       currentEntry: { mills: now, sgv: 123 },
-      bgDelta: 4,
       lastUpdated: now,
       now,
       isConnected: true,
@@ -22,7 +21,6 @@ const { now, store, settings } = vi.hoisted(() => {
       currentReadingLoaded: true,
       direction: "Flat",
       demoMode: false,
-      pillsData: { cob: null, basal: null, iob: null, loop: null },
       trackerInstances: [] as unknown[],
       trackerDefinitions: [] as unknown[],
       legacyFallbacks: [] as unknown[],
@@ -42,12 +40,16 @@ vi.mock("#lib/stores/realtime-store.svelte.js", () => ({
   tryGetRealtimeStore: () => store,
 }));
 
+vi.mock("#lib/stores/status-pills.svelte.js", () => ({
+  statusPills: () => ({ cob: null, basal: null, iob: null, loop: null, cobMissingSettings: [] }),
+}));
+
 vi.mock("#lib/api/ui-settings.remote.js", () => ({
   getUiSettings: () => remoteQuery(() => settings),
 }));
 
 const summary = vi.hoisted(() => ({
-  current: undefined as { mills: number; status: string } | undefined,
+  current: undefined as { mills: number; sgv: number; status: string } | undefined,
 }));
 
 vi.mock("#lib/api/generated/summaries.generated.remote.js", () => ({
@@ -88,7 +90,7 @@ describe("CurrentBGDisplay", () => {
   it("lays the wash's still over the reading on screen at once, with no bloom", async () => {
     resetWatercolour();
     dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
-    summary.current = { mills: now, status: GlucoseStatus.High };
+    summary.current = { mills: now, sgv: 123, status: GlucoseStatus.High };
     render(CurrentBGDisplay, { showPills: false });
 
     await expect.element(page.getByTestId("artwork-wash")).toBeInTheDocument();
@@ -111,7 +113,7 @@ describe("CurrentBGDisplay", () => {
     async (status, label) => {
       await page.viewport(1280, 900);
       dashboardTopWidgets.hydrate([WidgetId.TirChart, WidgetId.Tdd]);
-      summary.current = { mills: now, status };
+      summary.current = { mills: now, sgv: 123, status };
       render(CurrentBGDisplay, { showPills: false });
 
       await expect
