@@ -501,9 +501,10 @@ public sealed class DemoTenantService : IDemoPersonaReader
 
         await unit.CommitAsync(async t =>
         {
-            if (await members.FindPublicMemberAsync(tenantId, t) is { } publicMember
-                && await members.FindMemberByUsernameAsync(tenantId, DemoMemberUsername, t) is { } demoMember)
-                await unit.LockMembershipsAsync(tenantId, [publicMember.SubjectId, demoMember.SubjectId], t);
+            var publicMember = await members.FindPublicMemberAsync(tenantId, t);
+            var demoMember = await members.FindMemberByUsernameAsync(tenantId, DemoMemberUsername, t);
+            await unit.LockMembershipsAsync(
+                tenantId, new[] { publicMember, demoMember }.OfType<TenantMemberRecord>().Select(m => m.SubjectId), t);
 
             await tenants.UpdateAsync(tenantId, TenantDefaults(tenant), t);
 
@@ -833,6 +834,11 @@ public sealed class DemoTenantService : IDemoPersonaReader
     /// hypothetical on an already-provisioned tenant: the code this replaced assigned the seed
     /// <c>admin</c> role to this exact membership, so the production demo tenant carries one,
     /// and provisioning is the only thing that will remove it.
+    /// </para>
+    /// <para>
+    /// A link that a visitor turns on starts with the default category and 24 hours, as on any tenant, until the next
+    /// provision or reset writes this grant again. <c>ShareLinkDto.NewLinkScopes</c>, the check of who may turn the
+    /// link on, and <see cref="TenantMemberRecord.WithLimitOfLink"/> all rest on that one start.
     /// </para>
     /// </remarks>
     private async Task GrantPublicAccessAsync(

@@ -12,7 +12,6 @@ using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.AidDetection;
-using Nocturne.API.Services.AppBuilds;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Analytics;
@@ -531,11 +530,6 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<ITranslationContributionService, GitHubTranslationService>();
         services.AddSingleton<IContentContributionService, GitHubContentService>();
 
-        services.Configure<GitHubBuildAppOptions>(configuration.GetSection(GitHubBuildAppOptions.SectionName));
-        services.AddSingleton<GitHubBuildAppClient>();
-        services.AddSingleton<AppBuildInstallState>();
-        services.AddScoped<AppBuildService>();
-
         services.AddSingleton<IOwnerNoticeLedger, OwnerNoticeLedger>();
         services.AddSingleton<OwnerNotices>();
 
@@ -721,6 +715,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<SpentPasskeyChallengeCleanupJob>();
         services.AddScheduledJob<PendingIdentityLinkCleanupJob>();
         services.AddScheduledJob<TrustedDeviceCleanupJob>();
+        services.AddScheduledJob<RefreshTokenCleanupJob>();
         services.AddScheduledJob<MembershipLapseJob>();
 
         services.AddHostedService<AuthorizationSeedService>();
@@ -901,6 +896,10 @@ public static class ServiceRegistrationExtensions
         // Core domain services
         services.AddScoped<HiddenTreatmentCopies>();
         services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<HiddenTreatmentCopies>());
+        services.AddScoped<V4TreatmentWrites>();
+        services.AddScoped<V4TreatmentChanges>();
+        services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<V4TreatmentChanges>());
+        services.AddScoped<IV4TreatmentWrites>(sp => sp.GetRequiredService<V4TreatmentChanges>());
         services.AddScoped<ITreatmentService, TreatmentService>();
         services.AddScoped<ITreatmentStore, TreatmentReadService>();
         services.AddScoped<Nocturne.Core.Contracts.Uploads.IRejectedUploadRecorder, Nocturne.API.Services.Uploads.RejectedUploadRecorder>();
@@ -955,6 +954,9 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IBatteryService, BatteryService>();
         services.AddScoped<IProfileWriteService, ProfileWriteService>();
         services.AddScoped<IProfileDeletionService, ProfileDeletionService>();
+        services.AddScoped<ProfileOrigins>();
+        services.AddScoped<IProfileOrigins>(sp => sp.GetRequiredService<ProfileOrigins>());
+        services.AddScoped<IHandEnteredProfiles, HandEnteredProfiles>();
         services.AddScoped<IProfileActivationResolver, Services.ProfileActivations.ProfileActivationResolver>();
         services.AddScoped<Services.ProfileActivations.ProfileActivationWriter>();
         services.AddScoped<Services.ProfileActivations.NativeProfileSwitches>();
@@ -1140,6 +1142,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ITempBasalRateReresolver, TempBasalRateReresolver>();
         services.AddScoped<ILoopClosedLoopStamper, LoopClosedLoopStamper>();
         services.AddScheduledJob<ProfileVersionsMovedJob>();
+        services.AddScoped<RemovedPumpEvents>();
         services.AddScoped<ITreatmentDecomposer, TreatmentDecomposer>();
         // Stryker disable once Statement : registration is read by the integration ServiceProviderValidationTests, which Stryker.NET does not run
         services.AddSingleton<SkippedTreatmentMemo>();
@@ -1149,7 +1152,10 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<LegacyIdCaseBackfillJob>();
         // Stryker disable once Statement : registration is read by the Postgres integration ScheduledJobRegistrationTests, which Stryker.NET does not run
         services.AddScheduledJob<LegacyIdCaseProfileBackfillJob>();
+        services.AddScoped<PumpModeFolder>();
+        services.AddScoped<IPumpModeFolder, WrittenPumpModeFolder>();
         services.AddScoped<IDeviceStatusDecomposer, DeviceStatusDecomposer>();
+        services.AddScoped<IStatusOverrideKeeper, DeviceStatusDecomposer>();
         services.AddScheduledJob<ApsSnapshotCurvesJob>();
         services.AddScheduledJob<TempBasalOriginCorroborationJob>();
         services.AddScheduledJob<RefoldCutShortPumpModeSpansJob>();
@@ -1199,6 +1205,7 @@ public static class ServiceRegistrationExtensions
 
         services.AddScoped<IRecordChangeSubscriber, SignalRRecordChangeSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, StateSpanRecordChangeSubscriber>();
+        services.AddScoped<IRecordChangeSubscriber, SettledSpanTreatments>();
         services.AddScoped<IRecordChangeSubscriber, LegacyStorageRecordChangeSubscriber>();
         services.AddScoped<IGlucoseReadingBroadcaster, HomeAssistantGlucoseBroadcaster>();
 
@@ -1315,6 +1322,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IAlertRepeatCheck, AlertRepeatCheck>();
         services.AddScoped<IExcursionResolutionHandler, ExcursionResolutionHandler>();
         services.AddScoped<IExcursionOpenedHandler, ExcursionOpenedHandler>();
+        services.AddScoped<IAcknowledgementEndedHandler, AcknowledgementEndedHandler>();
         services.AddScoped<IEngineAlarmRelay, EngineAlarmRelay>();
         services.AddScoped<IAlarmAckHandler, AlarmAckHandler>();
         services.AddScoped<IAlertReferenceService, AlertReferenceService>();

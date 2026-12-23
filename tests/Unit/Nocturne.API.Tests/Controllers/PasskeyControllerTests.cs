@@ -1116,6 +1116,11 @@ public class PasskeyControllerTests : IDisposable
             AuthAuditActor actor, CancellationToken ct = default) =>
             inner.IssueAsync(dbContext, subjectId, purpose, ipAddress, userAgent, actor, ct);
 
+        public Task<LoginCode?> IssueJudgedAsync(
+            NocturneDbContext dbContext, Guid subjectId, LoginCodePurpose purpose, Func<CancellationToken, Task<bool>> allows,
+            string? ipAddress, string? userAgent, AuthAuditActor actor, CancellationToken ct = default) =>
+            inner.IssueJudgedAsync(dbContext, subjectId, purpose, allows, ipAddress, userAgent, actor, ct);
+
         public Task<LoginCode?> IssueEmailedAsync(
             NocturneDbContext dbContext, Guid subjectId, LoginCodePurpose purpose, string email, string? ipAddress,
             string? userAgent, AuthAuditActor actor, CancellationToken ct = default) =>
@@ -2531,11 +2536,13 @@ public class PasskeyControllerTests : IDisposable
 
     #region The passkey alone is not a session when a second factor is enrolled
 
+    private readonly Guid _assertedPasskey = Guid.CreateVersion7();
+
     /// <summary>Stubs a passkey assertion that resolves to <paramref name="subjectId"/>.</summary>
     private void StubSuccessfulAssertion(Guid subjectId, string username) =>
         _passkeyService
             .Setup(s => s.CompleteAssertionAsync("{}", "assertion-token", _tenantId))
-            .ReturnsAsync(new PasskeyAssertionResult(subjectId, username, username));
+            .ReturnsAsync(new PasskeyAssertionResult(subjectId, username, username, _assertedPasskey));
 
     private Task<ActionResult<PasskeyLoginCompleteResponse>> LoginCompleteAsync(bool showsRecoveryCodes = false) =>
         _controller.LoginComplete(new PasskeyLoginCompleteRequest
@@ -2553,7 +2560,7 @@ public class PasskeyControllerTests : IDisposable
         _totpService
             .Setup(s => s.GetSecondFactorRequirementAsync(subjectId, It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
-        _totpService.Setup(s => s.CreateStepUpTokenAsync(subjectId, _tenantId, false)).ReturnsAsync("step-up-token");
+        _totpService.Setup(s => s.CreateStepUpTokenAsync(subjectId, _tenantId, false, It.IsAny<SignInFactor>())).ReturnsAsync("step-up-token");
 
         var result = await LoginCompleteAsync();
 
@@ -2570,6 +2577,30 @@ public class PasskeyControllerTests : IDisposable
         _controller.HttpContext.Response.Headers.SetCookie.ToString()
             .Should().Contain($"{SessionCookieExtensions.LastSignInCookieName}=passkey",
                 "the authenticator step that follows does not know which primary factor preceded it");
+    }
+
+    [Fact]
+    public async Task LoginComplete_WhenThePasskeyIsRemovedMeanwhile_IsRefusedAsAFailedAssertion()
+    {
+        var rows = RecordRows(_auditService);
+        var subjectId = await SeedMemberAsync("rhys", withPasskey: true);
+        StubSuccessfulAssertion(subjectId, "rhys");
+        _totpService
+            .Setup(s => s.GetSecondFactorRequirementAsync(subjectId, It.IsAny<string?>()))
+            .ReturnsAsync(SecondFactorRequirement.NotEnrolled);
+        _sessionService
+            .Setup(s => s.IssueSessionAsync(
+                subjectId,
+                It.Is<SessionContext>(c => c.Proof == new SignInProof(new SignInFactor.Passkey(_assertedPasskey), null, null)),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new SignInProofEndedException(subjectId, onlyTrustedDevice: false));
+
+        var result = await LoginCompleteAsync();
+
+        Assert.Equal(400, Assert.IsType<ObjectResult>(result.Result).StatusCode);
+        rows.Should().ContainSingle().Which.Error.Should().Be(PasskeyService.RemovedDuringSignInMessage);
+        _controller.HttpContext.Response.Headers.SetCookie.ToString()
+            .Should().NotContain(new OidcOptions().Cookie.AccessTokenName);
     }
 
     [Fact]
@@ -2593,7 +2624,7 @@ public class PasskeyControllerTests : IDisposable
         _sessionService.Verify(
             s => s.IssueSessionAsync(subjectId, It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Once);
-        _totpService.Verify(s => s.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>()), Times.Never);
+        _totpService.Verify(s => s.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<SignInFactor>()), Times.Never);
     }
 
     /// <summary>
@@ -2651,7 +2682,7 @@ public class PasskeyControllerTests : IDisposable
         _totpService
             .Setup(s => s.GetSecondFactorRequirementAsync(subjectId, It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
-        _totpService.Setup(s => s.CreateStepUpTokenAsync(subjectId, _tenantId, false)).ReturnsAsync("step-up-token");
+        _totpService.Setup(s => s.CreateStepUpTokenAsync(subjectId, _tenantId, false, It.IsAny<SignInFactor>())).ReturnsAsync("step-up-token");
 
         await LoginCompleteAsync();
 
@@ -2727,7 +2758,7 @@ public class PasskeyControllerTests : IDisposable
         _totpService
             .Setup(s => s.GetSecondFactorRequirementAsync(subjectId, It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
-        _totpService.Setup(s => s.CreateStepUpTokenAsync(subjectId, _tenantId, false)).ReturnsAsync("step-up-token");
+        _totpService.Setup(s => s.CreateStepUpTokenAsync(subjectId, _tenantId, false, It.IsAny<SignInFactor>())).ReturnsAsync("step-up-token");
 
         await LoginCompleteAsync(showsRecoveryCodes: true);
 
@@ -2784,7 +2815,7 @@ public class PasskeyControllerTests : IDisposable
             Assert.IsType<OkObjectResult>(result.Result).Value);
         response.TotpRequired.Should().BeFalse();
         response.AccessToken.Should().Be("access");
-        _totpService.Verify(s => s.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>()), Times.Never);
+        _totpService.Verify(s => s.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<SignInFactor>()), Times.Never);
     }
 
     [Fact]
@@ -2895,7 +2926,7 @@ public class PasskeyControllerTests : IDisposable
                 await SeedMembershipAsync(inviteeId, _tenantId);
                 return new AcceptMemberInviteResult(true, MembershipId: Guid.CreateVersion7());
             });
-        StubRegistrationChallengeMintedFor(inviteeId, PasskeyRegistrationFlow.MemberInvite);
+        var passkey = StubRegistrationChallengeMintedFor(inviteeId, PasskeyRegistrationFlow.MemberInvite);
         RecordSignInSteps(inviteeId, steps);
 
         var result = await InviteCompleteAsync("invitee", inviteService);
@@ -2907,7 +2938,9 @@ public class PasskeyControllerTests : IDisposable
             });
         steps.Should().Equal("accept", "session", "last-login", $"audit:{AuthAuditEventType.Login}", "codes");
         _totpService.Verify(s => s.GetSecondFactorRequirementAsync(inviteeId, null), Times.Once);
-        var invitePasskey = new SessionContext(DeviceDescription: "Invite Passkey", IpAddress: ClientIp, UserAgent: ClientAgent);
+        var invitePasskey = new SessionContext(
+            DeviceDescription: "Invite Passkey", IpAddress: ClientIp, UserAgent: ClientAgent,
+            Proof: new SignInProof(new SignInFactor.Passkey(passkey)));
         _sessionService.Verify(s => s.IssueSessionAsync(inviteeId, invitePasskey, It.IsAny<CancellationToken>()));
         rows.Should().ContainSingle().Which.Should().Be(
             new AuditRow(AuthAuditEventType.Login, inviteeId, true, ClientIp, ClientAgent, null, InviteRow));
@@ -2923,7 +2956,7 @@ public class PasskeyControllerTests : IDisposable
         var steps = new List<string>();
         var rows = RecordRows(_auditService, steps);
         var ownerId = await SeedEnrollingSubjectAsync("founder");
-        StubRegistrationChallengeMintedFor(ownerId, PasskeyRegistrationFlow.CreationLink);
+        var passkey = StubRegistrationChallengeMintedFor(ownerId, PasskeyRegistrationFlow.CreationLink);
         var tenantId = Guid.CreateVersion7();
         var invites = StubCreationLink(ownerId, async () =>
         {
@@ -2942,7 +2975,9 @@ public class PasskeyControllerTests : IDisposable
         response.TenantRefusal.Should().BeNull();
         steps.Should().Equal("create", "session", "last-login", $"audit:{AuthAuditEventType.Login}", "codes");
         _totpService.Verify(s => s.GetSecondFactorRequirementAsync(ownerId, null), Times.Once);
-        var invitePasskey = new SessionContext(DeviceDescription: "Invite Passkey", IpAddress: ClientIp, UserAgent: ClientAgent);
+        var invitePasskey = new SessionContext(
+            DeviceDescription: "Invite Passkey", IpAddress: ClientIp, UserAgent: ClientAgent,
+            Proof: new SignInProof(new SignInFactor.Passkey(passkey)));
         _sessionService.Verify(s => s.IssueSessionAsync(ownerId, invitePasskey, It.IsAny<CancellationToken>()));
         rows.Should().ContainSingle().Which.Should().Be(
             new AuditRow(AuthAuditEventType.Login, ownerId, true, ClientIp, ClientAgent, null, CreationLinkRow));
@@ -3037,7 +3072,7 @@ public class PasskeyControllerTests : IDisposable
         StubSignInFor(inviteeId);
         _totpService.Setup(s => s.GetSecondFactorRequirementAsync(inviteeId, It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
-        _totpService.Setup(s => s.CreateStepUpTokenAsync(inviteeId, _tenantId, false)).ReturnsAsync("step-up-token");
+        _totpService.Setup(s => s.CreateStepUpTokenAsync(inviteeId, _tenantId, false, It.IsAny<SignInFactor>())).ReturnsAsync("step-up-token");
 
         var result = await InviteCompleteAsync("invitee", inviteService);
 
@@ -3045,7 +3080,7 @@ public class PasskeyControllerTests : IDisposable
         response.RecoveryCodes.Should().Equal("code-1");
         response.AccessToken.Should().BeEmpty();
         response.RefreshToken.Should().BeNull();
-        _totpService.Verify(s => s.CreateStepUpTokenAsync(inviteeId, _tenantId, false), Times.Once);
+        _totpService.Verify(s => s.CreateStepUpTokenAsync(inviteeId, _tenantId, false, It.IsAny<SignInFactor>()), Times.Once);
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -3069,7 +3104,7 @@ public class PasskeyControllerTests : IDisposable
         StubSignInFor(ownerId);
         _totpService.Setup(s => s.GetSecondFactorRequirementAsync(ownerId, It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
-        _totpService.Setup(s => s.CreateStepUpTokenAsync(ownerId, tenantId, false)).ReturnsAsync("step-up-token");
+        _totpService.Setup(s => s.CreateStepUpTokenAsync(ownerId, tenantId, false, It.IsAny<SignInFactor>())).ReturnsAsync("step-up-token");
 
         var result = await TenantInviteCompleteAsync(invites);
 
@@ -3077,7 +3112,7 @@ public class PasskeyControllerTests : IDisposable
         response.RecoveryCodes.Should().Equal("code-1");
         response.AccessToken.Should().BeNullOrEmpty();
         response.Tenant!.TenantId.Should().Be(tenantId);
-        _totpService.Verify(s => s.CreateStepUpTokenAsync(ownerId, tenantId, false), Times.Once);
+        _totpService.Verify(s => s.CreateStepUpTokenAsync(ownerId, tenantId, false, It.IsAny<SignInFactor>()), Times.Once);
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -4299,7 +4334,7 @@ public class PasskeyControllerTests : IDisposable
         rows.Should().Equal(new AuditRow(
             AuthAuditEventType.FailedAuth, null, false, ClientIp, ClientAgent,
             "Credential owner is not a member of this tenant.", "{\"method\":\"passkey\"}"));
-        _totpService.Verify(s => s.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>()), Times.Never);
+        _totpService.Verify(s => s.CreateStepUpTokenAsync(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<bool>(), It.IsAny<SignInFactor>()), Times.Never);
         _sessionService.Verify(
             s => s.IssueSessionAsync(It.IsAny<Guid>(), It.IsAny<SessionContext>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -4317,7 +4352,7 @@ public class PasskeyControllerTests : IDisposable
         _tenantAccessor.SetTenant(new TenantContext(Guid.Empty, "test-tenant", "Test Tenant", true, false));
         _passkeyService
             .Setup(s => s.CompleteAssertionAsync("{}", "assertion-token", Guid.Empty))
-            .ReturnsAsync(new PasskeyAssertionResult(subjectId, "rhys", "rhys"));
+            .ReturnsAsync(new PasskeyAssertionResult(subjectId, "rhys", "rhys", Guid.CreateVersion7()));
         StubSession(subjectId);
 
         var result = await LoginCompleteAsync();
@@ -4348,13 +4383,14 @@ public class PasskeyControllerTests : IDisposable
         _totpService
             .Setup(s => s.GetSecondFactorRequirementAsync(subjectId, It.IsAny<string?>()))
             .ReturnsAsync(gate);
-        _totpService.Setup(s => s.CreateStepUpTokenAsync(subjectId, _tenantId, false)).ReturnsAsync("step-up-token");
+        _totpService.Setup(s => s.CreateStepUpTokenAsync(subjectId, _tenantId, false, It.IsAny<SignInFactor>())).ReturnsAsync("step-up-token");
 
         await LoginCompleteAsync();
 
         rows.Should().Equal(new AuditRow(AuthAuditEventType.Login, subjectId, success, ClientIp, ClientAgent, null, details));
         _sessionService.Verify(s => s.IssueSessionAsync(
-                subjectId, new SessionContext(null, "Passkey", ClientIp, ClientAgent, null),
+                subjectId, new SessionContext(
+                    null, "Passkey", ClientIp, ClientAgent, null, new SignInProof(new SignInFactor.Passkey(_assertedPasskey))),
                 It.IsAny<CancellationToken>()),
             success ? Times.Once() : Times.Never());
     }
@@ -4458,7 +4494,7 @@ public class PasskeyControllerTests : IDisposable
         _totpService
             .Setup(s => s.GetSecondFactorRequirementAsync(subjectId, It.IsAny<string?>()))
             .ReturnsAsync(SecondFactorRequirement.CodeRequired);
-        _totpService.Setup(s => s.CreateStepUpTokenAsync(subjectId, _tenantId, false))
+        _totpService.Setup(s => s.CreateStepUpTokenAsync(subjectId, _tenantId, false, It.IsAny<SignInFactor>()))
             .ThrowsAsync(new DbUpdateException("the insert failed"));
 
         var act = () => LoginCompleteAsync();
@@ -4480,7 +4516,7 @@ public class PasskeyControllerTests : IDisposable
         _totpService
             .Setup(s => s.GetSecondFactorRequirementAsync(subjectId, It.IsAny<string?>()))
             .ReturnsAsync(codeOwed ? SecondFactorRequirement.CodeRequired : SecondFactorRequirement.NotEnrolled);
-        _totpService.Setup(s => s.CreateStepUpTokenAsync(subjectId, _tenantId, false)).ReturnsAsync("step-up-token");
+        _totpService.Setup(s => s.CreateStepUpTokenAsync(subjectId, _tenantId, false, It.IsAny<SignInFactor>())).ReturnsAsync("step-up-token");
 
         await LoginCompleteAsync();
 

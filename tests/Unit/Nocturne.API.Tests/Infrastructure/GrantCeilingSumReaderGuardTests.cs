@@ -55,7 +55,6 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Attributes/RequireScopeAttribute.cs"] = (Reads.AccessCheck, "gates an action on the caller's scopes"),
         ["src/API/Nocturne.API/Authorization/ActivityReadScopeGuard.cs"] = (Reads.AccessCheck, "redacts activity the caller may not read"),
         ["src/API/Nocturne.API/Authorization/LegacyStorageReadScopes.cs"] = (Reads.AccessCheck, "gates a legacy collection read"),
-        ["src/API/Nocturne.API/Authorization/RefuseHistoryClampedAttribute.cs"] = (Reads.AccessCheck, "refuses a clamped caller an action the clamp does not bound"),
         ["src/API/Nocturne.API/Controllers/Authentication/DirectGrantController.cs"] = (Reads.OwnCredential, "Create bounds the caller's own token; Keep reads the ceiling"),
         ["src/API/Nocturne.API/Controllers/Authentication/OAuthController.cs"] = (Reads.OwnCredential, "consent, device approval and an app grant's edit bound the caller's own app"),
         ["src/API/Nocturne.API/Controllers/V1/ActivityController.cs"] = (Reads.AccessCheck, "redacts activity the caller may not read"),
@@ -86,7 +85,8 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Controllers/V4/Identity/SetupAlertsController.cs"] = (Reads.LivesWithSum, "stamps the caller's own alert channels with their end"),
         ["src/API/Nocturne.API/Controllers/V4/Identity/TeamsController.cs"] = (Reads.ApproverCredential, "TeamRepository judges the approval by the chosen site's direct reason"),
         ["src/API/Nocturne.API/Controllers/V4/Monitoring/AlertReplayController.cs"] = (Reads.AccessCheck, "redacts and clamps the caller's replay"),
-        ["src/API/Nocturne.API/Controllers/V4/Monitoring/AlertRulesController.cs"] = (Reads.LivesWithSum, "stamps the caller's own alert channels with their end"),
+        ["src/API/Nocturne.API/Controllers/V4/Monitoring/AlertRulesController.cs"] = (Reads.LivesWithSum, "stamps the caller's own alert channels with their end; the overlap check reads the profile only for a caller who may"),
+        ["src/API/Nocturne.API/Controllers/V4/Monitoring/AlertsController.cs"] = (Reads.AccessCheck, "redacts what met an alert for a caller who may not read it"),
         ["src/API/Nocturne.API/Controllers/V4/Platform/ServicesController.cs"] = (Reads.LivesWithSum, "a saved secret stops with the credential maker's end; who may adopt one reads the ceiling"),
         ["src/API/Nocturne.API/Controllers/V4/Profiles/ProfileHistoryController.cs"] = (Reads.AccessCheck, "redacts what the caller may not read"),
         ["src/API/Nocturne.API/Controllers/V4/Profiles/UISettingsController.cs"] = (Reads.AccessCheck, "gates a settings section on its read scope"),
@@ -126,6 +126,7 @@ public class GrantCeilingSumReaderGuardTests
         $"{Extensions}: HttpContextExtensions.InheritAccessEnd",
         $"{Extensions}: HttpContextExtensions.InheritGivenHistoryClamp",
         $"{Extensions}: HttpContextExtensions.PublicSharingEndDateRefusal",
+        $"{Extensions}: HttpContextExtensions.SharingRefusal",
         $"{Extensions}: HttpContextExtensions.MayKeepDeviceCredentials",
     ];
 

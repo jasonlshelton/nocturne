@@ -295,6 +295,7 @@ public class Treatment : ProcessableDocumentBase
             if (value != _duration)
                 DisownDuration();
             _duration = value;
+            DurationIsUnread = false;
         }
     }
 
@@ -322,17 +323,31 @@ public class Treatment : ProcessableDocumentBase
     public bool DurationIsSent { get; private set; }
 
     /// <summary>
+    /// True when a write sent a <c>duration</c> that is there and is not a number. The length is unknown, not
+    /// zero, and <see cref="Duration"/> keeps the value it held, so an edit does not change a stored one.
+    /// </summary>
+    [JsonIgnore]
+    public bool DurationIsUnread { get; private set; }
+
+    /// <summary>
     /// The wire form of <see cref="Duration"/>. Setting it is a write sending a duration
-    /// (<see cref="DurationIsSent"/>); null derives it again, whatever was uploaded.
+    /// (<see cref="DurationIsSent"/>); null derives it again, whatever was uploaded, and
+    /// <see cref="double.NaN"/> is one that cannot be read (<see cref="DurationIsUnread"/>).
     /// </summary>
     [JsonPropertyName("duration")]
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
-    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
+    [JsonConverter(typeof(UnreadableAsNaNConverter))]
     public double? DurationOnWire
     {
         get => Duration is { } minutes && !DurationIsUploaded ? Math.Round(minutes) : Duration;
         set
         {
+            if (value is double.NaN)
+            {
+                DurationIsUnread = true;
+                return;
+            }
+
             Duration = value;
             DurationIsSent = value is not null;
         }
@@ -521,9 +536,10 @@ public class Treatment : ProcessableDocumentBase
     /// <summary>
     /// Basal rate (used for temp basal treatments).
     /// If not explicitly set, checks Absolute, or attempts to calculate from Insulin / (Duration/60).
+    /// Setting <see cref="double.NaN"/> marks one that cannot be read (<see cref="RateIsUnread"/>).
     /// </summary>
     [JsonPropertyName("rate")]
-    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
+    [JsonConverter(typeof(UnreadableAsNaNConverter))]
     public double? Rate
     {
         get
@@ -532,6 +548,8 @@ public class Treatment : ProcessableDocumentBase
                 return _rate;
             if (_absolute.HasValue)
                 return _absolute;
+            if (RateIsUnread)
+                return null;
 
             // Try to calculate from Insulin / Duration
             // resolving synonyms for Insulin
@@ -543,8 +561,20 @@ public class Treatment : ProcessableDocumentBase
 
             return null;
         }
-        set => _rate = value;
+        set
+        {
+            RateIsUnread = value is double.NaN;
+            if (!RateIsUnread)
+                _rate = value;
+        }
     }
+
+    /// <summary>
+    /// True when a write sent a <c>rate</c> that is there and is not a number. The rate is unknown, not zero, and
+    /// <see cref="Rate"/> keeps the value it held, so an edit does not change a stored one.
+    /// </summary>
+    [JsonIgnore]
+    public bool RateIsUnread { get; private set; }
 
     /// <summary>
     /// Blood glucose value in mg/dL
@@ -855,7 +885,9 @@ public class Treatment : ProcessableDocumentBase
     [JsonPropertyName("calculationType")]
     public CalculationType? CalculationType { get; set; }
 
+    /// <inheritdoc cref="OriginalDuration" path="/summary"/>
     [JsonPropertyName("durationInMilliseconds")]
+    [JsonConverter(typeof(FlexibleNullableLongConverter))]
     public long? DurationInMilliseconds { get; set; }
 
     [JsonPropertyName("pumpId")]
@@ -885,8 +917,13 @@ public class Treatment : ProcessableDocumentBase
     [JsonConverter(typeof(FlexibleStringConverter))]
     public string? BolusCalculatorResult { get; set; }
 
+    /// <summary>
+    /// In milliseconds. AAPS sends one with no end as the largest long, which comes back from Nightscout rounded past it;
+    /// that one reads as missing rather than refuse the treatment.
+    /// </summary>
     [JsonPropertyName("originalDuration")]
-    public int? OriginalDuration { get; set; }
+    [JsonConverter(typeof(FlexibleNullableLongConverter))]
+    public long? OriginalDuration { get; set; }
 
     [JsonPropertyName("originalProfileName")]
     [JsonConverter(typeof(FlexibleStringConverter))]
@@ -912,6 +949,10 @@ public class Treatment : ProcessableDocumentBase
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, object>? AdditionalProperties { get; set; }
+
+    /// <summary>Whether the record this is read from keeps the fields <see cref="UploadedRest"/> describes.</summary>
+    [JsonIgnore]
+    public bool KeepsUploadedRest { get; set; }
 
     /// <summary>
     /// Snapshot of insulin pharmacokinetic properties at treatment delivery time.

@@ -2,7 +2,8 @@
   import { resolve } from "$app/paths";
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { GLUCOSE_WINDOW_HOURS } from "#lib/stores/initial-reads.js";
-  import { formatGlucoseDelta, bgText } from "#lib/utils/formatting.js";
+  import { formatGlucoseDelta } from "#lib/utils/formatting.js";
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";
   import {
     chartLineColor,
@@ -58,7 +59,9 @@
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
   const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
   const units = $derived(glucoseUnits.current);
-  const displayBG = $derived(value === null ? "\u2014" : bgText(value, units));
+  const displayBG = $derived(
+    value === null ? "\u2014" : shownGlucose(value, glucose.outsideSensorRange, units)
+  );
 
   // Trend metadata
   const bgDelta = $derived(glucose.bgDelta);
@@ -71,7 +74,7 @@
 <!-- Expanded state -->
 <div class="group-data-[collapsible=icon]:hidden">
   <div class="flex flex-col justify-center gap-2">
-    <div class="flex items-center justify-center gap-2">
+    <div class="first-reading flex items-center justify-center gap-2">
       {#if !hasData && !isLoading}
         <GlucoseUnavailable
           class="sr-only"
@@ -130,7 +133,7 @@
 </div>
 
 <!-- Collapsed state: BG + small arrow + delta -->
-<div class="hidden group-data-[collapsible=icon]:flex flex-col items-center gap-0.5">
+<div class="first-reading hidden group-data-[collapsible=icon]:flex flex-col items-center gap-0.5">
   {#if !hasData && !isLoading}
     <GlucoseUnavailable class="sr-only" failed={glucose.readFailed} empty="No glucose reading" />
   {/if}

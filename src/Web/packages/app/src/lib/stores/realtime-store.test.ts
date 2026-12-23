@@ -108,6 +108,7 @@ type TestStore = StoreInternals &
     | "connectionPresentation"
     | "currentReservoir"
     | "currentLinkBatteryVoltage"
+    | "pumpValuesMills"
     | "chartThresholds"
     | "entries"
     | "boluses"
@@ -136,6 +137,11 @@ type TestStore = StoreInternals &
     | "setShownInBell"
     | "readFailed"
     | "grantedScopes"
+    | "lacksRowsSince"
+    | "readsLiveData"
+    | "awaitsFirstRead"
+    | "lastUpdated"
+    | "timeSinceReading"
   >;
 
 /** Store instance with an empty socket URL, so nothing connects. */
@@ -458,6 +464,18 @@ describe("RealtimeStore reservoir freshness", () => {
     expect(api.getCurrentTherapyState).toHaveBeenCalledTimes(1);
     expect(store.currentReservoir).toBe(42);
 
+    store.destroy();
+  });
+
+  it("refreshes the reservoir and its time after a pump snapshot written natively", async () => {
+    api.getCurrentTherapyState.mockResolvedValue({ reservoir: 42, pumpValuesMills: 1_000 });
+    const store = makeStore();
+
+    store.handleCreate({ colName: "care", recordType: "pumpSnapshot", doc: { id: "p1" } });
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(store.currentReservoir).toBe(42);
+    expect(store.pumpValuesMills).toBe(1_000);
     store.destroy();
   });
 
@@ -972,7 +990,7 @@ describe("RealtimeStore native record broadcasts", () => {
     }
   );
 
-  it("bumps both revisions for a write of the page's own and for a loop snapshot", () => {
+  it("bumps both revisions for a write of the page's own and for a loop or pump snapshot", () => {
     const store = makeStore();
 
     store.noteTreatmentWrite();
@@ -980,6 +998,9 @@ describe("RealtimeStore native record broadcasts", () => {
 
     store.handleCreate({ colName: "device", recordType: "apsSnapshot", doc: { id: "a1" } });
     expect([store.treatmentRevision, store.statusRevision]).toEqual([2, 2]);
+
+    store.handleCreate({ colName: "device", recordType: "pumpSnapshot", doc: { id: "p1" } });
+    expect([store.treatmentRevision, store.statusRevision]).toEqual([3, 3]);
     store.destroy();
   });
 
@@ -2333,6 +2354,9 @@ describe("RealtimeStore backfill", () => {
     expect(store.readFailed("boluses")).toBe(true);
     store.handleCreate(event("bolus", "live"));
     vi.setSystemTime(NOW + 130 * MINUTE);
+    expect(store.lacksRowsSince(0, "boluses")).toBe(true);
+    expect(store.lacksRowsSince(0, "carbIntakes", "bgChecks", "notes", "deviceEvents")).toBe(false);
+    expect(store.lacksRowsSince(0, "carbIntakes", "boluses")).toBe(true);
 
     await store.performBackfillIfNeeded(true);
 
@@ -2344,7 +2368,113 @@ describe("RealtimeStore backfill", () => {
       deviceEvents: 12,
     });
     expect(store.readFailed("boluses")).toBe(false);
+    expect(store.lacksRowsSince(0, "boluses")).toBe(false);
     store.destroy();
+  });
+
+  it("has no time of a last reading while it holds none", async () => {
+    const store = makeStore();
+    expect([store.lastUpdated, store.timeSinceReading]).toEqual([null, ""]);
+
+    store.handleCreate({
+      colName: "entries",
+      doc: { _id: "a", type: "sgv", sgv: 100, mills: NOW - MINUTE },
+    });
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(store.lastUpdated).toBe(NOW - MINUTE);
+    store.destroy();
+  });
+
+  describe("the end of a gap", () => {
+    /** A visible page, whose bolus read just failed and whose feed then brought an event. */
+    async function withKnownEnd() {
+      const page = {
+        visibilityState: "visible",
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      };
+      vi.stubGlobal("document", page);
+      vi.stubGlobal("window", { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+      const store = await start();
+      api.emptyPage.mockRejectedValue(new Error("offline"));
+      await vi.advanceTimersByTimeAsync(5_000);
+      await store.performBackfillIfNeeded(true);
+      const missedAt = Date.now();
+      expect(store.lacksRowsSince(missedAt, "boluses")).toBe(true);
+      store.handleCreate(event("note", "n1"));
+      expect(store.lacksRowsSince(missedAt - 1, "boluses")).toBe(true);
+      expect(store.lacksRowsSince(missedAt, "boluses")).toBe(false);
+      return { store, page, missedAt };
+    }
+
+    it("is the missed read while the page runs and events arrive", async () => {
+      const { store, missedAt } = await withKnownEnd();
+
+      await vi.advanceTimersByTimeAsync(20_000);
+      store.handleCreate(event("note", "n2"));
+
+      expect(store.lacksRowsSince(missedAt, "boluses")).toBe(false);
+      store.destroy();
+    });
+
+    it.each([
+      ["the socket is lost", (s: TestStore) => s.websocketClient.eventHandlers.disconnect?.("")],
+      [
+        "the page is hidden",
+        (s: TestStore, page: { visibilityState: string }) => {
+          page.visibilityState = "hidden";
+          s.handleVisibilityChange?.();
+        },
+      ],
+    ] as [string, (s: TestStore, page: { visibilityState: string }) => void][])(
+      "is unknown once %s, whatever arrives after",
+      async (_name, lose) => {
+        const { store, page, missedAt } = await withKnownEnd();
+
+        lose(store, page);
+        store.handleCreate(event("note", "n2"));
+
+        expect(store.lacksRowsSince(missedAt, "boluses")).toBe(true);
+        store.destroy();
+      }
+    );
+
+    it("is unknown after five minutes with no event", async () => {
+      const { store, missedAt } = await withKnownEnd();
+
+      store.lastEventReceived = Date.now() - 5 * MINUTE;
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(store.lacksRowsSince(missedAt, "boluses")).toBe(true);
+      store.destroy();
+    });
+
+    it.each([
+      ["the next tick", () => vi.advanceTimersByTimeAsync(1_000)],
+      ["the next event", async (s: TestStore) => s.handleCreate(event("note", "n2"))],
+    ])("is unknown after a sleep of 7 hours, from %s on", async (_name, wake) => {
+      const { store } = await withKnownEnd();
+
+      vi.setSystemTime(Date.now() + 7 * 60 * MINUTE);
+      await wake(store);
+
+      expect(store.lacksRowsSince(Date.now() - 6 * 60 * MINUTE, "boluses")).toBe(true);
+      store.destroy();
+    });
+
+    it("is unknown for a refused list 7 hours later, with events all along", async () => {
+      const store = await start();
+      api.emptyPage.mockRejectedValue(new ApiException("Refused", 403, "", {}, null));
+      await store.performBackfillIfNeeded(true);
+
+      store.handleCreate(event("note", "n1"));
+      vi.setSystemTime(NOW + 7 * 60 * MINUTE);
+      store.handleCreate(event("note", "n2"));
+
+      expect(store.lacksRowsSince(Date.now() - 6 * 60 * MINUTE, "carbIntakes")).toBe(true);
+      store.destroy();
+    });
   });
 
   describe("how far back it reads", () => {
@@ -2743,6 +2873,38 @@ describe("RealtimeStore starting reads", () => {
     expect(store.boluses).toEqual([record]);
     expect(store.isReady).toBe(true);
     expect(connect).toHaveBeenCalledTimes(1);
+    store.destroy();
+  });
+
+  it("waits for each list's first read until it lands, and for none where the store never starts", async () => {
+    const definitions = deferred<unknown[]>();
+    api.getTrackerDefinitions.mockReturnValueOnce(definitions.promise);
+    const { store } = connectingStore();
+    const early = ["glucose", "therapyState"] as const;
+    const late = [
+      "boluses",
+      "carbIntakes",
+      "bgChecks",
+      "notes",
+      "deviceEvents",
+      "trackers",
+      "notifications",
+    ] as const;
+    const awaited = () => [...early, ...late].filter((list) => store.awaitsFirstRead(list));
+
+    expect(awaited()).toEqual([]);
+    store.readsLiveData = () => true;
+    expect(awaited()).toEqual([...early, ...late]);
+
+    const initialized = store.initialize();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(awaited()).toEqual(late);
+    expect(store.awaitsFirstRead("glucose", "boluses")).toBe(true);
+
+    definitions.resolve([]);
+    await vi.advanceTimersByTimeAsync(0);
+    await initialized;
+    expect(awaited()).toEqual([]);
     store.destroy();
   });
 
@@ -3694,16 +3856,19 @@ describe("RealtimeStore starting reads", () => {
         store.destroy();
       });
 
-      it("holds the reservoir, the link battery and the thresholds it read", async () => {
+      it("holds the reservoir, the link battery, their time and the thresholds it read", async () => {
         api.getCurrentTherapyState.mockResolvedValue({
           reservoir: 42,
           linkBatteryVoltage: 3.1,
+          pumpValuesMills: 1_000,
+          pumpLastReportedMills: 2_000,
           thresholds,
         });
         const store = await start();
 
         expect(store.currentReservoir).toBe(42);
         expect(store.currentLinkBatteryVoltage).toBe(3.1);
+        expect(store.pumpValuesMills).toBe(1_000);
         expect(store.chartThresholds).toEqual(thresholds);
         store.destroy();
       });

@@ -15,6 +15,8 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Interceptors;
+using Nocturne.Infrastructure.Data.Logging;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -82,31 +84,87 @@ public class StateSpanRepository : IStateSpanRepository
         _held = held;
     }
 
-    /// <summary>
-    /// Publishes the spans a committed write created, updated and deleted, with its <paramref name="origin"/>:
-    /// an update that moved a span to another category names the old form among the deleted, under the id
-    /// the span keeps. Uncancellable, as <see cref="RecordChangePublisherExtensions.PublishWrittenAsync"/>.
-    /// </summary>
-    private Task PublishAsync(
-        WriteOrigin origin,
-        IReadOnlyList<StateSpan>? created = null,
-        IReadOnlyList<StateSpan>? updated = null,
-        IReadOnlyList<StateSpan>? deleted = null) =>
-        PublishAsync(RecordsChanged.Of(origin, created, updated, deleted));
-
+    /// <summary>Publishes a committed write. Uncancellable, as <see cref="RecordChangePublisherExtensions.PublishWrittenAsync"/>.</summary>
     private Task PublishAsync(RecordsChanged change) =>
         _changes?.PublishAsync(change, CancellationToken.None) ?? Task.CompletedTask;
+
+    /// <summary>A row a write created or updated, and the span announced for it.</summary>
+    private readonly record struct WrittenSpan(StateSpanEntity Row, StateSpan Span);
+
+    private static IReadOnlyList<WrittenSpan> AsStored(IEnumerable<StateSpanEntity> rows) =>
+        [.. rows.Select(row => new WrittenSpan(row, StateSpanMapper.ToDomainModel(row)))];
+
+    /// <summary>
+    /// The change every write of spans announces. It takes the rows, so that <see cref="RecordTypeChange.Hidden"/>
+    /// is read from them and no write has to say it.
+    /// </summary>
+    /// <param name="origin">Whether the write is live or a backfill import.</param>
+    /// <param name="created">The spans created.</param>
+    /// <param name="updated">The spans updated.</param>
+    /// <param name="deleted">
+    /// The spans deleted, and the old form of each span an update moved to another category, under the id it keeps.
+    /// </param>
+    /// <param name="moves">The spans whose duplicate flag the write changed after their rows were read.</param>
+    /// <param name="beside">
+    /// The rows of <paramref name="moves"/> the write did not itself write: one reads now show is announced as
+    /// updated, and one they now hide is <see cref="RecordTypeChange.Replaced"/>.
+    /// </param>
+    /// <param name="neighbours">
+    /// The other spans the write ended, released or sent again, as stored. Those not named above are announced as
+    /// updated, for a live write only: a backfill sends nothing to a client.
+    /// </param>
+    private static RecordsChanged ChangeOf(
+        WriteOrigin origin,
+        IReadOnlyList<WrittenSpan>? created = null,
+        IReadOnlyList<WrittenSpan>? updated = null,
+        IReadOnlyList<StateSpan>? deleted = null,
+        CopyMoves? moves = null,
+        IReadOnlyList<StateSpanEntity>? beside = null,
+        IReadOnlyList<StateSpanEntity>? neighbours = null)
+    {
+        created ??= [];
+        updated ??= [];
+        beside ??= [];
+        IReadOnlyCollection<Guid> settled = [];
+        if (origin == WriteOrigin.Live && neighbours is not null)
+        {
+            var named = created.Concat(updated).Select(written => written.Row).Concat(beside).Select(row => row.Id).ToHashSet();
+            List<StateSpanEntity> unnamed = [.. neighbours.Where(row => !named.Contains(row.Id))];
+            updated = [.. updated, .. AsStored(unnamed)];
+            settled = [.. unnamed.Select(row => row.Id)];
+        }
+
+        var copies = created.Concat(updated).Select(written => written.Row).Concat(beside)
+            .Where(row => row.IsDuplicate)
+            .Select(row => row.Id);
+        var hidden = (moves ?? CopyMoves.None).HiddenWith(copies).ToHashSet();
+        return new RecordsChanged(
+        [
+            new RecordTypeChange(
+                typeof(StateSpan),
+                origin,
+                [.. created.Select(written => written.Span)],
+                [
+                    .. updated.Select(written => written.Span),
+                    .. beside.Where(row => !hidden.Contains(row.Id)).Select(StateSpanMapper.ToDomainModel),
+                ],
+                deleted ?? [])
+            {
+                Hidden = hidden,
+                Joined = (moves ?? CopyMoves.None).Joined,
+                Settled = settled,
+                Replaced = [.. beside.Where(row => hidden.Contains(row.Id)).Select(StateSpanMapper.ToDomainModel)],
+            },
+        ]);
+    }
+
+    /// <summary>The change that announces <paramref name="reopened"/>, live spans as stored, for a delete that names no record.</summary>
+    internal static RecordsChanged ChangeOfReopened(IReadOnlyList<StateSpanEntity> reopened) =>
+        ChangeOf(WriteOrigin.Live, neighbours: reopened);
 
     /// <summary>The span <paramref name="row"/> is before an edit moves it to <paramref name="category"/>, or none when it stays.</summary>
     private static IReadOnlyList<StateSpan> VacatedBy(StateSpanEntity row, StateSpanCategory category) =>
         row.Category == category.ToString() ? [] : [StateSpanMapper.ToDomainModel(row)];
-
-    /// <summary>The tracked <paramref name="rows"/> whose pending save writes something beside the stamps.</summary>
-    private static List<StateSpanEntity> ChangedOf(NocturneDbContext db, IEnumerable<StateSpanEntity> rows)
-    {
-        db.ChangeTracker.DetectChanges();
-        return [.. rows.Where(row => !NocturneDbContext.WritesNothing(db.Entry(row)))];
-    }
 
     /// <summary>
     /// Get state spans with optional filtering
@@ -270,7 +328,10 @@ public class StateSpanRepository : IStateSpanRepository
             query = query.Where(s => s.State == state);
 
         if (!string.IsNullOrEmpty(source))
-            query = query.Where(s => s.Source == source);
+        {
+            var stored = StateSpan.StoredSource(source);
+            query = query.Where(s => s.Source == stored);
+        }
 
         query = query.OverlapsWindow(s => s.StartTimestamp, s => s.EndTimestamp, from, to);
 
@@ -326,7 +387,7 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default
     )
     {
-        var upsert = (await UpsertBatchAsync([stateSpan], origin, keyed: true, cancellationToken))[0];
+        var upsert = (await UpsertBatchAsync([stateSpan], origin, keyed: true, activities: false, cancellationToken))[0];
         return upsert.HeldByAnotherSource
             ? throw new RecreationBlockedException(
                 nameof(StateSpan), RecreationBlockedException.LegacyIdIdentity(stateSpan.OriginalId!))
@@ -338,7 +399,7 @@ public class StateSpanRepository : IStateSpanRepository
         IEnumerable<StateSpan> stateSpans,
         WriteOrigin origin,
         CancellationToken cancellationToken = default
-    ) => await UpsertBatchAsync(stateSpans.ToList(), origin, keyed: false, cancellationToken);
+    ) => await UpsertBatchAsync(stateSpans.ToList(), origin, keyed: false, activities: false, cancellationToken);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<StateSpan?>> UpdateStateSpansAsync(
@@ -364,17 +425,17 @@ public class StateSpanRepository : IStateSpanRepository
         var settlement = new StateSpanSettlement(db, entities, superseders);
 
         var updated = new List<StateSpanEntity?>(stateSpans.Count);
-        var vacated = new List<StateSpan>();
         var mapped = new List<(StateSpanEntity Entity, StateSpan Sent)>();
         foreach (var stateSpan in stateSpans)
         {
             var entity = stateSpan.Id is { } id ? byOriginalId.GetValueOrDefault(LegacyIdCase.Stored(id)!) ?? byId.GetValueOrDefault(id) : null;
+            if (entity is not null && !IsStillAsRead(entity, stateSpan))
+                entity = null;
             updated.Add(entity);
             if (entity is null)
                 continue;
 
             mapped.Add((entity, stateSpan));
-            vacated.AddRange(VacatedBy(entity, stateSpan.Category));
             entity.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(entity, stateSpan));
         }
 
@@ -382,14 +443,25 @@ public class StateSpanRepository : IStateSpanRepository
         foreach (var (entity, sent) in mapped)
             settlement.Take(entity, sent, SpanEndBy.Fold);
 
-        var changed = ChangedOf(db, updated.OfType<StateSpanEntity>());
-        await settlement.SaveAsync(db.SaveChangesAsync, cancellationToken);
+        var neighbours = await settlement.SaveAsync(
+            token => db.WriteWithHistoryClampLiftedAsync(db.SaveChangesAsync, token), cancellationToken);
+        var changed = updated.OfType<StateSpanEntity>().Distinct().Where(settlement.Wrote);
         IReadOnlyList<StateSpan?> committed = [.. updated.Select(e => e is null ? null : settlement.Answer(e))];
         await PublishCommittedAsync(
-            RecordsChanged.Of<StateSpan>(origin, updated: [.. changed.Select(settlement.Answer)], deleted: vacated),
+            ChangeOf(
+                origin, updated: [.. changed.Select(row => new WrittenSpan(row, settlement.Answer(row)))], neighbours: neighbours),
             committed);
         return committed;
     }
+
+    /// <summary>
+    /// Whether <paramref name="row"/> is still the row <paramref name="span"/> was read from, under the source and category
+    /// it had then. A key can pass to another row between the read and the write.
+    /// </summary>
+    private static bool IsStillAsRead(StateSpanEntity row, StateSpan span) =>
+        (span.RecordId is not { } read || read == row.Id)
+        && string.Equals(row.Source ?? "", span.Source ?? "", StringComparison.Ordinal)
+        && row.Category == span.Category.ToString();
 
     /// <inheritdoc />
     /// <remarks>
@@ -415,7 +487,7 @@ public class StateSpanRepository : IStateSpanRepository
         string[] categories = [.. DecomposedTreatmentKeys.TreatmentSpanCategories];
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var (written, updated, vacated) = await db.ExecuteInTransactionAsync(async ct =>
+        var (written, updated, vacated, neighbours) = await db.ExecuteInTransactionAsync(async ct =>
         {
             var rows = await db.StateSpans
                 .Where(s => s.Source == source
@@ -423,26 +495,34 @@ public class StateSpanRepository : IStateSpanRepository
                 .ToListAsync(ct);
             var superseders = await db.SupersedersAsync(rows, ct);
             var settlement = new StateSpanSettlement(db, rows, superseders);
+            var moved = await MovedByAPersonAsync(
+                db, [.. rows.Where(row => row.Category != sent[row.LegacyId!].Category.ToString()).Select(row => row.Id)], ct);
+            var writes = rows.ToDictionary(
+                row => row.Id,
+                row => moved.Contains(row.Id) ? TimesAndStateOf(row, sent[row.LegacyId!]) : sent[row.LegacyId!]);
             var vacated = new List<StateSpan>();
             foreach (var row in rows)
             {
-                vacated.AddRange(VacatedBy(row, sent[row.LegacyId!].Category));
-                row.UpsertKeepingSyncKey(() => StateSpanMapper.UpdateEntity(row, sent[row.LegacyId!]));
+                vacated.AddRange(VacatedBy(row, writes[row.Id].Category));
+                if (moved.Contains(row.Id))
+                    (row.State, row.StartTimestamp) = (writes[row.Id].State ?? string.Empty, writes[row.Id].StartTimestamp);
+                else
+                    row.UpsertKeepingSyncKey(() => StateSpanMapper.UpdateEntity(row, writes[row.Id]));
             }
 
             foreach (var row in rows)
-                settlement.Take(row, sent[row.LegacyId!], SpanEndBy.Upload);
+                settlement.Take(row, writes[row.Id], SpanEndBy.Upload);
 
-            var changed = ChangedOf(db, rows);
-            await settlement.SaveAsync(db.SaveChangesAsync, ct);
+            var neighbours = await settlement.SaveAsync(db.SaveChangesAsync, ct);
             return (
                 Written: rows.Select(r => r.LegacyId!).ToList(),
-                Updated: (IReadOnlyList<StateSpan>)[.. changed.Select(settlement.Answer)],
-                Vacated: (IReadOnlyList<StateSpan>)vacated);
+                Updated: (IReadOnlyList<WrittenSpan>)[.. rows.Where(settlement.Wrote).Select(row => new WrittenSpan(row, settlement.Answer(row)))],
+                Vacated: (IReadOnlyList<StateSpan>)vacated,
+                Neighbours: neighbours);
         }, ct: cancellationToken);
 
         if (written.Count > 0)
-            await PublishAsync(origin, updated: updated, deleted: vacated);
+            await PublishAsync(ChangeOf(origin, updated: updated, deleted: vacated, neighbours: neighbours));
         return written;
     }
 
@@ -456,10 +536,36 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await ReadAroundAsync(db, category, from, through, followingSources, following, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StateSpan>> GetStateSpansAroundPastClampAsync(
+        StateSpanCategory category,
+        DateTime from,
+        DateTime through,
+        IReadOnlyCollection<string?> followingSources,
+        int following,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await db.WriteWithHistoryClampLiftedAsync(
+            token => ReadAroundAsync(db, category, from, through, followingSources, following, token), cancellationToken);
+    }
+
+    private static async Task<IReadOnlyList<StateSpan>> ReadAroundAsync(
+        NocturneDbContext db,
+        StateSpanCategory category,
+        DateTime from,
+        DateTime through,
+        IReadOnlyCollection<string?> followingSources,
+        int following,
+        CancellationToken cancellationToken)
+    {
         var spans = FoldRows(db, category);
         var query = spans.OverlapsWindow(
             s => s.StartTimestamp, s => s.EndTimestamp, from, through, open: OpenSpanRule.AlwaysRead);
-        foreach (var source in followingSources.Select(s => string.IsNullOrEmpty(s) ? null : s).Distinct())
+        foreach (var source in followingSources.Select(s => string.IsNullOrEmpty(s) ? null : StateSpan.StoredSource(s)).Distinct())
         {
             var after = spans.Where(s => s.StartTimestamp > through);
             if (source is not null)
@@ -468,6 +574,22 @@ public class StateSpanRepository : IStateSpanRepository
         }
 
         return [.. (await query.ToListAsync(cancellationToken)).DistinctBy(s => s.Id).Select(StateSpanMapper.ToDomainModel)];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedAsync(
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (originalIds.Count == 0)
+            return [];
+
+        var forms = LegacyIdCase.LookupForms(originalIds);
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var rows = await db.StateSpans.AsNoTracking()
+            .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
+            .ToListAsync(cancellationToken);
+        return [.. rows.Select(StateSpanMapper.ToDomainModel)];
     }
 
     /// <inheritdoc />
@@ -487,6 +609,31 @@ public class StateSpanRepository : IStateSpanRepository
         IReadOnlyCollection<DateTime> firstSuspensionAfter,
         CancellationToken cancellationToken = default)
     {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await ReadKeyedOrEndingAsync(db, category, originalIds, endingAt, firstSuspensionAfter, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StateSpan>> GetStateSpansKeyedOrEndingPastClampAsync(
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await db.WriteWithHistoryClampLiftedAsync(
+            token => ReadKeyedOrEndingAsync(db, category, originalIds, endingAt, firstSuspensionAfter, token), cancellationToken);
+    }
+
+    private static async Task<IReadOnlyList<StateSpan>> ReadKeyedOrEndingAsync(
+        NocturneDbContext db,
+        StateSpanCategory category,
+        IReadOnlyCollection<string> originalIds,
+        IReadOnlyCollection<DateTime> endingAt,
+        IReadOnlyCollection<DateTime> firstSuspensionAfter,
+        CancellationToken cancellationToken)
+    {
         if (originalIds.Count == 0 && endingAt.Count == 0 && firstSuspensionAfter.Count == 0)
             return [];
 
@@ -494,7 +641,6 @@ public class StateSpanRepository : IStateSpanRepository
         DateTime? last = endingAt.Count == 0 ? null : endingAt.Max();
         DateTime? from = endingAt.Concat(firstSuspensionAfter).Select(t => (DateTime?)t).Min();
         var keys = LegacyIdCase.LookupForms(originalIds);
-        await using var db = await _contexts.CreateAsync(cancellationToken);
         if (!db.Database.IsNpgsql())
         {
             var candidates = await FoldRows(db, category)
@@ -601,7 +747,9 @@ public class StateSpanRepository : IStateSpanRepository
     /// <remarks>
     /// Each span's end is decided against the rows as the spans before it left them
     /// (<see cref="StateSpanSettlement.Take"/>). Every row the batch moves, inserts or changes then settles
-    /// with its neighbours (<see cref="StateSpanSettlement.SaveAsync"/>), the step the republish takes.
+    /// with its neighbours (<see cref="StateSpanSettlement.SaveAsync"/>), the step the republish takes. A batch
+    /// that leaves a row the writer's history clamp hides inside the window writes nothing
+    /// (<see cref="HistoryClampRefusalException"/>).
     /// </remarks>
     /// <param name="stateSpans">The spans to write.</param>
     /// <param name="origin">Whether the write is live or a backfill import.</param>
@@ -609,14 +757,17 @@ public class StateSpanRepository : IStateSpanRepository
     /// Whether the spans are a v4 client's, which <see cref="KeyedWriteOver"/> weighs against the rows their
     /// original ids name, as it does a connector publish's (<see cref="UpstreamFingerprintScope.IsConnectorPublish"/>).
     /// A Nightscout pull (<see cref="NightscoutPull"/>) is written as a v1/v3 fold is: it restates a whole site, whose
-    /// records name every uploader that sent them there.
+    /// records name every uploader that sent them there. It keeps only the category a person gave a span
+    /// (<see cref="MovedByAPersonAsync"/>).
     /// </param>
+    /// <param name="activities">Whether the spans are mapped from activities (<see cref="KeepExerciseOpen"/>).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Per input span, what the upsert did with it.</returns>
     private async Task<List<StateSpanUpsert>> UpsertBatchAsync(
         IReadOnlyList<StateSpan> stateSpans,
         WriteOrigin origin,
         bool keyed,
+        bool activities,
         CancellationToken cancellationToken)
     {
         var guarded = (keyed || UpstreamFingerprintScope.IsConnectorPublish) && !NightscoutPull.IsUnderWay;
@@ -625,6 +776,7 @@ public class StateSpanRepository : IStateSpanRepository
 
         AtRecordTime(stateSpans);
         using var live = LiveWriteScope.Open(origin == WriteOrigin.Live);
+        using var untold = UntoldGroups.Watch(origin);
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var originalIds = stateSpans
             .Select(s => s.OriginalId)
@@ -643,6 +795,14 @@ public class StateSpanRepository : IStateSpanRepository
             ? await db.SupersedersAsync(notDeleted, cancellationToken)
             : await db.WriteWithHistoryClampLiftedAsync(token => db.SupersedersAsync(notDeleted, token), cancellationToken);
         var settlement = new StateSpanSettlement(db, notDeleted, superseders);
+        var movedByAPerson = NightscoutPull.IsUnderWay
+            ? await MovedByAPersonAsync(
+                db,
+                [.. stateSpans.Where(s => s.OriginalId is { Length: > 0 } id
+                        && governingByOriginalId.TryGetValue(id, out var row) && row.Category != s.Category.ToString())
+                    .Select(s => governingByOriginalId[s.OriginalId!].Id).Distinct()],
+                cancellationToken)
+            : [];
 
         var written = new List<(StateSpanEntity Row, StateSpan Sent, UpsertOutcome? Outcome, bool Held)>(stateSpans.Count);
         var inserted = new List<StateSpanEntity>();
@@ -658,7 +818,9 @@ public class StateSpanRepository : IStateSpanRepository
                     continue;
                 }
 
-                var write = guarded ? KeyedWriteOver(governing, stateSpan) : KeyedWrite.Whole;
+                var write = guarded ? KeyedWriteOver(governing, stateSpan)
+                    : movedByAPerson.Contains(governing.Id) && governing.Category != stateSpan.Category.ToString() ? KeyedWrite.TimesAndState
+                    : KeyedWrite.Whole;
                 if (write == KeyedWrite.Nothing)
                 {
                     _logger.LogWarning(
@@ -669,12 +831,23 @@ public class StateSpanRepository : IStateSpanRepository
                     continue;
                 }
 
+                if (activities && !IsWritersOwn(governing, stateSpan))
+                    KeepExerciseOpen(governing, stateSpan);
                 var sent = write == KeyedWrite.TimesAndState ? TimesAndStateOf(governing, stateSpan) : stateSpan;
+                if (sent.LeavesOutEveryLaterReading())
+                {
+                    if (keyed)
+                        throw new DataExclusionWithoutEndException();
+                    written.Add((governing, stateSpan, UpsertOutcome.Unchanged, false));
+                    continue;
+                }
+
                 vacated.AddRange(VacatedBy(governing, sent.Category));
                 if (write == KeyedWrite.TimesAndState)
                 {
-                    governing.State = sent.State ?? string.Empty;
-                    governing.StartTimestamp = sent.StartTimestamp;
+                    (governing.State, governing.StartTimestamp) = (sent.State ?? string.Empty, sent.StartTimestamp);
+                    if (!EditedUpstream(governing))
+                        governing.UpsertKeepingSyncKey(() => governing.Source = stateSpan.Source);
                 }
                 else if (EditedUpstream(governing))
                     governing.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(governing, sent));
@@ -697,6 +870,9 @@ public class StateSpanRepository : IStateSpanRepository
                 continue;
             }
 
+            if (stateSpan.LeavesOutEveryLaterReading())
+                throw new DataExclusionWithoutEndException();
+
             db.StateSpans.Add(entity);
             inserted.Add(entity);
             settlement.Take(entity, stateSpan, SpanEndBy.Upload);
@@ -709,13 +885,19 @@ public class StateSpanRepository : IStateSpanRepository
             ? await db.SaveChangesAsync(token)
             : await db.WriteWithHistoryClampLiftedAsync(db.SaveChangesAsync, token);
 
-        await settlement.SaveAsync(SaveAsync, cancellationToken);
+        void RefuseMovedIntoWindow()
+        {
+            if (AnyInWindow(hidden, db.Clock.GetUtcNow().UtcDateTime))
+                throw new HistoryClampRefusalException();
+        }
+
+        var neighbours = await settlement.SaveAsync(SaveAsync, cancellationToken, RefuseMovedIntoWindow);
 
         IReadOnlyList<StateSpanUpsert> committed =
             [.. written.Select(w => new StateSpanUpsert(hidden.Contains(w.Row) ? AsSent(w.Row, w.Sent) : settlement.Answer(w.Row), w.Outcome, w.Held))];
-        var writtenRows = written.Where(w => w.Outcome is UpsertOutcome.Created or UpsertOutcome.Updated).Select(w => w.Row).ToList();
-        var hiddenCopies = writtenRows.Where(row => row.IsDuplicate).Select(row => row.Id).ToHashSet();
-        IReadOnlyList<StateSpanEntity> moved = [];
+        var writtenRows = Of(UpsertOutcome.Created).Concat(Of(UpsertOutcome.Updated)).Select(w => w.Row).ToList();
+        var moves = CopyMoves.None;
+        IReadOnlyList<StateSpanEntity> beside = [];
         if (inserted.Count > 0)
         {
             try
@@ -724,10 +906,9 @@ public class StateSpanRepository : IStateSpanRepository
                     RecordType.StateSpan, LinkedRecordTypes.InputsOf(RecordType.StateSpan, inserted), cancellationToken);
                 if (linked is not null)
                 {
-                    hiddenCopies.ExceptWith(linked.Promoted);
-                    hiddenCopies.UnionWith(linked.Hidden);
+                    moves = new CopyMoves(linked.Hidden, linked.Promoted, linked.Joined);
                     if (origin == WriteOrigin.Live)
-                        moved = await MovedBesideAsync(db, linked, [.. writtenRows.Select(row => row.Id)], cancellationToken);
+                        beside = await MovedBesideAsync(db, moves, writtenRows, cancellationToken);
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -745,32 +926,37 @@ public class StateSpanRepository : IStateSpanRepository
         await PublishCommittedAsync(Written(), committed);
         return [.. committed];
 
-        RecordsChanged Written() => new(
+        RecordsChanged Written() =>
+            ChangeOf(origin, Of(UpsertOutcome.Created), Of(UpsertOutcome.Updated), vacated, moves, beside, neighbours);
+
+        // A span sent as stored is announced as updated when the settle changed it.
+        IReadOnlyList<WrittenSpan> Of(UpsertOutcome outcome) =>
         [
-            new RecordTypeChange(
-                typeof(StateSpan),
-                origin,
-                [.. committed.Where(u => u.Outcome == UpsertOutcome.Created).Select(u => u.Span)],
-                [
-                    .. committed.Where(u => u.Outcome == UpsertOutcome.Updated).Select(u => u.Span),
-                    .. moved.Where(row => !hiddenCopies.Contains(row.Id)).Select(StateSpanMapper.ToDomainModel),
-                ],
-                vacated)
-            {
-                Hidden = hiddenCopies,
-                Replaced = [.. moved.Where(row => hiddenCopies.Contains(row.Id)).Select(StateSpanMapper.ToDomainModel)],
-            },
-        ]);
+            .. written.Zip(committed, (write, answer) => (write.Row, answer.Span, write.Outcome))
+                .Where(w => outcome == (w.Outcome == UpsertOutcome.Unchanged && settlement.Wrote(w.Row) ? UpsertOutcome.Updated : w.Outcome))
+                .DistinctBy(w => w.Row)
+                .Select(w => new WrittenSpan(w.Row, w.Span)),
+        ];
     }
 
-    /// <summary>The stored spans outside <paramref name="written"/> that <paramref name="linked"/> hid or made reads show.</summary>
+    /// <summary>The stored spans outside <paramref name="written"/> that <paramref name="moves"/> hid or made reads show.</summary>
     private static async Task<IReadOnlyList<StateSpanEntity>> MovedBesideAsync(
-        NocturneDbContext db, DeduplicationBatchResult linked, Guid[] written, CancellationToken ct)
+        NocturneDbContext db, CopyMoves moves, IEnumerable<StateSpanEntity> written, CancellationToken ct)
     {
-        Guid[] moved = [.. linked.Hidden.Union(linked.Promoted).Except(written)];
-        return moved.Length == 0
+        return await StoredAsync(db, moves.Hidden.Union(moves.Promoted).Except(written.Select(row => row.Id)), ct);
+    }
+
+    /// <summary>The live spans of <paramref name="ids"/> the caller can read, as stored, by start.</summary>
+    private static async Task<IReadOnlyList<StateSpanEntity>> StoredAsync(
+        NocturneDbContext db, IEnumerable<Guid> ids, CancellationToken ct)
+    {
+        Guid[] wanted = [.. ids];
+        return wanted.Length == 0
             ? []
-            : await db.StateSpans.AsNoTracking().Where(s => moved.Contains(s.Id)).ToListAsync(ct);
+            : await db.StateSpans.AsNoTracking()
+                .Where(s => wanted.Contains(s.Id))
+                .OrderBy(s => s.StartTimestamp).ThenBy(s => s.Id)
+                .ToListAsync(ct);
     }
 
     /// <summary>
@@ -862,6 +1048,26 @@ public class StateSpanRepository : IStateSpanRepository
         NightscoutPull.IsUnderWay
         && LegacyWireIdLookups.MaySend(row.WriteBackSentFingerprint, row.WrittenLive, row.Source, DataSources.NightscoutConnector);
 
+    /// <summary>
+    /// Whether <paramref name="row"/> and <paramref name="span"/> name one data source. An API client's activity
+    /// usually names none, and then the writer is not known.
+    /// </summary>
+    private static bool IsWritersOwn(StateSpanEntity row, StateSpan span) =>
+        !string.IsNullOrEmpty(row.Source) && row.Source == span.Source;
+
+    /// <summary>
+    /// Leaves <paramref name="span"/>, an exercise activity sent with no duration, with no end when
+    /// <paramref name="row"/>, the stored row it is written over, is an exercise still running. An activity read
+    /// of that row carries no duration, so one sent back with none does not say that the exercise ended.
+    /// </summary>
+    private static void KeepExerciseOpen(StateSpanEntity row, StateSpan span)
+    {
+        if (row is { Category: nameof(StateSpanCategory.Exercise), EndTimestamp: null }
+            && span.Category == StateSpanCategory.Exercise
+            && span.EndTimestamp == span.StartTimestamp)
+            span.EndTimestamp = null;
+    }
+
     /// <summary><paramref name="row"/> as <see cref="KeyedWrite.TimesAndState"/> leaves it once <paramref name="span"/> is written.</summary>
     private static StateSpan TimesAndStateOf(StateSpanEntity row, StateSpan span)
     {
@@ -917,6 +1123,13 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <summary>
+    /// Whether the history clamp shows any of <paramref name="rows"/> at <paramref name="now"/>, by the rule of its
+    /// policy: a live span still open, or ended at or after the window's start.
+    /// </summary>
+    internal static bool AnyInWindow(IEnumerable<StateSpanEntity> rows, DateTime now) =>
+        rows.Any(row => row.DeletedAt is null && (row.EndTimestamp is not { } end || end >= now - HistoryClamp.Window));
+
+    /// <summary>
     /// What an upsert answers for a row the clamp hid before the write: the span <paramref name="sent"/> as it
     /// was sent, since nothing the row holds is the writer's to read.
     /// </summary>
@@ -936,13 +1149,14 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The updated state span, or null if not found.</returns>
     /// <exception cref="StateSpanEndsBeforeStartException">The edited span would end before it starts.</exception>
+    /// <exception cref="DataExclusionWithoutEndException">The edit would leave a data exclusion with no end.</exception>
     public Task<StateSpan?> UpdateStateSpanAsync(
         string id,
         StateSpan stateSpan,
         WriteOrigin origin,
         CancellationToken cancellationToken = default
     ) => EditByIdAsync(
-        id, stateSpan, spans => spans, keepRecordId: false, refuseEndBeforeStart: true, origin, cancellationToken);
+        id, stateSpan, spans => spans, keepRecordId: false, activity: false, origin, cancellationToken);
 
     /// <summary>
     /// The span of <paramref name="spans"/> whose record id is <paramref name="id"/>, or else whose row id is.
@@ -971,9 +1185,11 @@ public class StateSpanRepository : IStateSpanRepository
     /// carries no record id (V4) or only the id it was addressed by (V1). The stored
     /// <see cref="StateSpanEntity.Source"/> is kept either way (<see cref="StoredDataSourceExtensions"/>).
     /// </param>
-    /// <param name="refuseEndBeforeStart">
-    /// Throws <see cref="StateSpanEndsBeforeStartException"/>, before anything is written, for a span the edit
-    /// leaves ending before it starts. An activity edit sends a length, stored only when it is positive, and is not refused.
+    /// <param name="activity">
+    /// Whether the span is mapped from an activity. One with no duration leaves a running exercise running
+    /// (<see cref="KeepExerciseOpen"/>). It sends a length, stored only when it is positive, so it is not refused. Any
+    /// other edit that leaves the span ending before it starts throws <see cref="StateSpanEndsBeforeStartException"/>,
+    /// before anything is written.
     /// </param>
     /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -983,7 +1199,7 @@ public class StateSpanRepository : IStateSpanRepository
         StateSpan stateSpan,
         Func<IQueryable<StateSpanEntity>, IQueryable<StateSpanEntity>> scope,
         bool keepRecordId,
-        bool refuseEndBeforeStart,
+        bool activity,
         WriteOrigin origin,
         CancellationToken cancellationToken)
     {
@@ -997,16 +1213,20 @@ public class StateSpanRepository : IStateSpanRepository
         var settlement = new StateSpanSettlement(db, [entity], await db.SupersedersAsync([entity], cancellationToken));
         var legacyId = entity.LegacyId;
         var vacated = VacatedBy(entity, stateSpan.Category);
+        if (activity)
+            KeepExerciseOpen(entity, stateSpan);
         entity.EditKeepingSyncKey(() => StateSpanMapper.UpdateEntity(entity, stateSpan));
         settlement.Take(entity, stateSpan, SpanEndBy.Person);
-        if (refuseEndBeforeStart && entity.EndTimestamp is { } end && end < entity.StartTimestamp)
+        if (!activity && entity.EndTimestamp is { } end && end < entity.StartTimestamp)
             throw new StateSpanEndsBeforeStartException(entity.StartTimestamp, end);
+        if (stateSpan.Category == StateSpanCategory.DataExclusion && entity.EndTimestamp is null)
+            throw new DataExclusionWithoutEndException();
         if (keepRecordId)
             entity.LegacyId = legacyId;
-        var changed = ChangedOf(db, [entity]);
-        await settlement.SaveAsync(db.SaveChangesAsync, cancellationToken);
+        var neighbours = await settlement.SaveAsync(db.SaveChangesAsync, cancellationToken);
         var edited = settlement.Answer(entity);
-        await PublishAsync(origin, updated: [.. changed.Select(_ => edited)], deleted: vacated);
+        await PublishAsync(ChangeOf(
+            origin, updated: settlement.Wrote(entity) ? [new WrittenSpan(entity, edited)] : [], deleted: vacated, neighbours: neighbours));
         return edited;
     }
 
@@ -1060,7 +1280,8 @@ public class StateSpanRepository : IStateSpanRepository
         if (entity == null)
             return [];
 
-        var (withdrawn, shown) = await db.ExecuteInTransactionAsync<(IReadOnlyList<StateSpan>, IReadOnlyList<StateSpan>)>(
+        var (withdrawn, shown, released) = await db.ExecuteInTransactionAsync<
+            (IReadOnlyList<StateSpan>, IReadOnlyList<WrittenSpan>, IReadOnlyList<StateSpanEntity>)>(
             async token =>
             {
                 await DuplicateGroupPrimaries.LockGroupsOfAsync(db, RecordType.StateSpan, [entity.Id], token);
@@ -1069,50 +1290,122 @@ public class StateSpanRepository : IStateSpanRepository
                     .Select(s => (bool?)s.IsDuplicate)
                     .SingleOrDefaultAsync(token);
                 if (hidden is null)
-                    return ([], []);
+                    return ([], [], []);
                 if (hidden is false)
-                    return (await SoftDeleteGroupAsync(db, entity, token), []);
+                {
+                    var group = await SoftDeleteGroupAsync(db, entity, token);
+                    return (group.Deleted, [], group.Released);
+                }
 
                 var deletedAt = db.NowAtStoredPrecision();
                 entity.DeletedAt = deletedAt;
                 await db.SaveChangesAsync(token);
-                await db.ReopenSupersededAsync([entity.Id], StateSpanSupersessionExtensions.ReleaseCause.Deleted, token);
+                var reopened = await db.ReopenSupersededAsync(
+                    [entity.Id], StateSpanSupersessionExtensions.ReleaseCause.Deleted, token);
                 var repoint = await DuplicateGroupPrimaries.RepointAwayFromAsync(
                     db, RecordType.StateSpan, [entity.Id], deletedAt.AddMilliseconds(1), token);
-                Guid[] promoted = [.. repoint.Promoted];
-                List<StateSpanEntity> primaries = promoted.Length == 0
-                    ? []
-                    : await db.StateSpans.AsNoTracking().Where(s => promoted.Contains(s.Id)).ToListAsync(token);
-                return ([StateSpanMapper.ToDomainModel(entity)], [.. primaries.Select(StateSpanMapper.ToDomainModel)]);
+                return (
+                    [StateSpanMapper.ToDomainModel(entity)],
+                    AsStored(await StoredAsync(db, repoint.Promoted, token)),
+                    await StoredAsync(db, reopened.Keys.Union(repoint.Reidentified), token));
             }, ct: cancellationToken);
 
         if (withdrawn.Count > 0)
-            await PublishAsync(origin, updated: shown, deleted: withdrawn);
+            await PublishAsync(ChangeOf(origin, updated: shown, deleted: withdrawn, neighbours: released));
         return withdrawn;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The span's group links are locked, then its row, the order a delete, a restore and a repick take them in, so
+    /// this cannot deadlock with one. An edit holds the row until its audit row is committed, so the read after the
+    /// lock sees every edit that reached the row.
+    /// </remarks>
+    public async Task<bool> EraseWithdrawnAsync(Guid recordId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await db.ExecuteInTransactionAsync(async token =>
+        {
+            await DuplicateGroupPrimaries.LockGroupsOfAsync(db, RecordType.StateSpan, [recordId], token);
+            if (db.Database.IsNpgsql())
+                await db.Database.ExecuteSqlAsync(
+                    $"SELECT 1 FROM state_spans WHERE tenant_id = {db.TenantId} AND id = {recordId} FOR UPDATE", token);
+
+            var withdrawn = db.StateSpans.IncludingDeleted().Where(s =>
+                s.Id == recordId && s.DeletedAt != null && !EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty));
+            if (!await withdrawn.AnyAsync(token)
+                || await AuditRowsOf(db, [recordId]).AnyAsync(IsEditByAPerson, token)
+                || await db.StateSpans.PurgeAsync(s => s.Id == recordId && s.DeletedAt != null, token) == 0)
+                return false;
+
+            await TombstoneStore.RecordErasureAsync(
+                db, typeof(StateSpanEntity), [recordId], db.NowAtStoredPrecision(), token);
+            await db.SaveChangesAsync(token);
+            return true;
+        }, ct: cancellationToken);
+    }
+
+    private static IQueryable<MutationAuditLogEntity> AuditRowsOf(NocturneDbContext db, Guid[] spanIds)
+    {
+        var name = MutationAuditInterceptor.EntityName(typeof(StateSpanEntity));
+        return db.MutationAuditLog.Where(a => a.EntityType == name && a.EntityId != null && spanIds.Contains(a.EntityId.Value));
+    }
+
+    /// <summary>
+    /// The audit rows a person's own change of a span leaves. An uploader's row names an actor too, and its upload can
+    /// end a span, so the two are told apart by the endpoint: a person changes a span only through the state span
+    /// routes. A row with no endpoint counts as a person's, since an erasure cannot be undone.
+    /// </summary>
+    private static readonly Expression<Func<MutationAuditLogEntity, bool>> IsEditByAPerson = a =>
+        a.Action == "update" && (a.Endpoint == null || a.Endpoint.ToLower().Contains("/state-spans"));
+
+    /// <summary>
+    /// Those of <paramref name="spanIds"/> whose category a person changed. An uploader can change the type of its own
+    /// treatment, so a category that differs from the one sent does not tell who set it. The audit log does, for as long
+    /// as the tenant keeps it: past that, the upstream type wins again.
+    /// </summary>
+    private static async Task<HashSet<Guid>> MovedByAPersonAsync(NocturneDbContext db, Guid[] spanIds, CancellationToken ct)
+    {
+        if (spanIds.Length == 0)
+            return [];
+
+        var edits = await AuditRowsOf(db, spanIds).AsNoTracking()
+            .Where(IsEditByAPerson)
+            .Select(a => new { a.EntityId, a.ChangesJson })
+            .ToListAsync(ct);
+        return
+        [
+            .. edits.Where(a => a.ChangesJson is { } changes
+                    && (JsonNode.Parse(changes) as JsonObject)?.ContainsKey(nameof(StateSpanEntity.Category)) == true)
+                .Select(a => a.EntityId!.Value),
+        ];
     }
 
     private async Task<IReadOnlyList<StateSpan>> SoftDeleteWithCopiesAsync(
         NocturneDbContext db, StateSpanEntity entity, WriteOrigin origin, CancellationToken cancellationToken)
     {
-        var deleted = await db.ExecuteInTransactionAsync(
+        var (deleted, released) = await db.ExecuteInTransactionAsync(
             token => SoftDeleteGroupAsync(db, entity, token), ct: cancellationToken);
         if (deleted.Count > 0)
-            await PublishAsync(origin, deleted: deleted);
+            await PublishAsync(ChangeOf(origin, deleted: deleted, neighbours: released));
         return deleted;
     }
 
     /// <summary>Soft-deletes <paramref name="entity"/> with its group's other copies, in the caller's transaction.</summary>
-    /// <returns>The spans deleted, <paramref name="entity"/> first.</returns>
-    private static async Task<IReadOnlyList<StateSpan>> SoftDeleteGroupAsync(
+    /// <returns>The spans deleted, <paramref name="entity"/> first, and the live spans they had ended, as released.</returns>
+    private static async Task<(IReadOnlyList<StateSpan> Deleted, IReadOnlyList<StateSpanEntity> Released)> SoftDeleteGroupAsync(
         NocturneDbContext db, StateSpanEntity entity, CancellationToken ct)
     {
         var (saved, copies, copyIds, _) = await DuplicateGroupPrimaries.SoftDeleteAsync(
             db, entity, RecordType.StateSpan, ct);
         if (saved == 0)
-            return [];
+            return ([], []);
 
-        await db.ReopenSupersededAsync([entity.Id, .. copyIds], StateSpanSupersessionExtensions.ReleaseCause.Deleted, ct);
-        return [StateSpanMapper.ToDomainModel(entity), .. copies.Select(StateSpanMapper.ToDomainModel)];
+        var reopened = await db.ReopenSupersededAsync(
+            [entity.Id, .. copyIds], StateSpanSupersessionExtensions.ReleaseCause.Deleted, ct);
+        return (
+            [StateSpanMapper.ToDomainModel(entity), .. copies.Select(StateSpanMapper.ToDomainModel)],
+            await StoredAsync(db, reopened.Keys, ct));
     }
 
     /// <inheritdoc />
@@ -1127,7 +1420,7 @@ public class StateSpanRepository : IStateSpanRepository
         return await spans
             .Join(spans, s => s.SupersededById, by => (Guid?)by.Id, (s, by) => new { Span = s, By = by })
             .Where(p => (p.Span.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
-                    || p.Span.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix))
+                    || p.Span.LegacyId!.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix))
                 && p.Span.EndTimestamp == p.By.StartTimestamp
                 && (p.By.EndTimestamp == p.By.StartTimestamp || p.By.StartTimestamp > p.By.CreatedAt + aheadBy))
             .OrderBy(p => p.Span.StartTimestamp)
@@ -1228,12 +1521,12 @@ public class StateSpanRepository : IStateSpanRepository
                 }
 
                 await db.SaveChangesAsync(token);
-                return (IReadOnlyList<StateSpan>)[.. written.Select(StateSpanMapper.ToDomainModel)];
+                return AsStored(written);
             },
             detachBeforeEachAttempt: _ => true,
             ct: cancellationToken);
         if (restored.Count > 0)
-            await PublishAsync(origin, updated: restored);
+            await PublishAsync(ChangeOf(origin, updated: restored));
         return new CutTreatmentOverridePage(page[^1].Id, restored.Count, unproven);
     }
 
@@ -1316,7 +1609,7 @@ public class StateSpanRepository : IStateSpanRepository
             return count;
         }, ct: cancellationToken);
         if (deleted > 0)
-            await PublishAsync(origin, deleted: announced);
+            await PublishAsync(ChangeOf(origin, deleted: announced));
         return deleted;
     }
 
@@ -1329,7 +1622,7 @@ public class StateSpanRepository : IStateSpanRepository
     {
         string[] keys = [.. opened.Keys.Where(k =>
             k.StartsWith(PumpSuspensionSpanKeys.StatusPrefix, StringComparison.Ordinal)
-            || k.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix, StringComparison.Ordinal)
+            || k.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix, StringComparison.Ordinal)
             || (spans == PumpFoldSpans.SuspensionsAndLoopModes && k.StartsWith(PumpModeSpanKeys.Prefix, StringComparison.Ordinal)))];
         if (keys.Length == 0)
             return 0;
@@ -1361,11 +1654,21 @@ public class StateSpanRepository : IStateSpanRepository
 
             if (written.Count > 0)
                 await db.SaveChangesAsync(token);
-            return (IReadOnlyList<StateSpan>)[.. written.Select(StateSpanMapper.ToDomainModel)];
+            return AsStored(written);
         }, ct: cancellationToken);
         if (carried.Count > 0)
-            await PublishAsync(origin, updated: carried);
+            await PublishAsync(ChangeOf(origin, updated: carried));
         return carried.Count;
+    }
+
+    /// <inheritdoc />
+    public async Task<(DateTime Start, DateTime? End)?> GetResetPumpModeSpanAsync(
+        string key, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return (await DeletedRowsAsync(db, [key], cancellationToken)).TryGetValue(key, out var row)
+            ? (row.Start, row.End)
+            : null;
     }
 
     /// <inheritdoc />
@@ -1380,7 +1683,7 @@ public class StateSpanRepository : IStateSpanRepository
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var ended = await db.ExecuteInTransactionAsync(async token =>
         {
-            List<StateSpan> endedSpans = [];
+            List<WrittenSpan> endedSpans = [];
             var open = await KeyedToRecordsFrom(db, from, spans).Where(s => s.EndTimestamp == null).ToListAsync(token);
             while (open.Count > 0)
             {
@@ -1405,7 +1708,7 @@ public class StateSpanRepository : IStateSpanRepository
                     break;
 
                 await db.SaveChangesAsync(token);
-                endedSpans.AddRange(closed.Select(StateSpanMapper.ToDomainModel));
+                endedSpans.AddRange(AsStored(closed));
                 Guid[] endingNothing = [.. closed.Where(s => StateSpanSuccession.EndsNothing(s)).Select(s => s.Id)];
                 var released = await db.ReopenSupersededAsync(endingNothing, StateSpanSupersessionExtensions.ReleaseCause.Rewritten, token);
                 Guid[] reopened = [.. released.Where(r => r.Value.End is null).Select(r => r.Key)];
@@ -1422,7 +1725,7 @@ public class StateSpanRepository : IStateSpanRepository
             return endedSpans;
         }, ct: cancellationToken);
         if (ended.Count > 0)
-            await PublishAsync(origin, updated: ended);
+            await PublishAsync(ChangeOf(origin, updated: ended));
         return ended.Count;
     }
 
@@ -1440,7 +1743,7 @@ public class StateSpanRepository : IStateSpanRepository
         Expression.AndAlso,
         StateSpanSuccession.OnLine(PumpModeLine.Suspension),
         s => s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.StatusPrefix)
-            || s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.TreatmentPrefix))!;
+            || s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix))!;
 
     private static readonly Expression<Func<StateSpanEntity, bool>> FoldedSuspensionOrMode = ObservationWindow.Combine(
         Expression.OrElse, FoldedSuspension, s => s.LegacyId!.StartsWith(PumpModeSpanKeys.Prefix))!;
@@ -1460,7 +1763,7 @@ public class StateSpanRepository : IStateSpanRepository
 
     /// <summary>
     /// The <see cref="Refolded"/> spans opened for a record dated from <paramref name="from"/> on: a pump
-    /// snapshot, or the device event of a Pump Suspend a treatment was decomposed into.
+    /// snapshot, or a Pump Suspend device event the suspension fold reads.
     /// </summary>
     private static IQueryable<StateSpanEntity> KeyedToRecordsFrom(NocturneDbContext db, DateTime from, PumpFoldSpans which)
     {
@@ -1468,22 +1771,23 @@ public class StateSpanRepository : IStateSpanRepository
         var snapshots = db.PumpSnapshots.Where(p => p.Timestamp >= from);
         var statuses = snapshots.Select(p => PumpSuspensionSpanKeys.StatusPrefix + p.Id.ToString());
         var suspends = db.DeviceEvents
-            .Where(e => e.Timestamp >= from && e.EventType == suspend && e.CorrelationId != null && e.LegacyId != null);
-        var treatments = suspends.Select(e => PumpSuspensionSpanKeys.TreatmentPrefix + e.LegacyId);
+            .Where(e => e.Timestamp >= from && e.EventType == suspend)
+            .Where(DeviceEventRepository.ReadByTheSuspensionFold);
+        var events = suspends.Select(e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId);
         // Either side may not be lower-cased yet; in memory, PumpSuspensionSpanKeys.LookupForms.
         var uuids = suspends.Where(e => Regex.IsMatch(e.LegacyId!, LegacyIdCase.UuidShapedPattern));
-        var lowerUuids = uuids.Select(e => PumpSuspensionSpanKeys.TreatmentPrefix + e.LegacyId!.ToLower());
-        var upperUuids = uuids.Select(e => PumpSuspensionSpanKeys.TreatmentPrefix + e.LegacyId!.ToUpper());
+        var lowerUuids = uuids.Select(e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId!.ToLower());
+        var upperUuids = uuids.Select(e => PumpSuspensionSpanKeys.DeviceEventPrefix + e.LegacyId!.ToUpper());
         if (which == PumpFoldSpans.Suspensions)
         {
             return Refolded(db.StateSpans, which)
-                .Where(s => statuses.Contains(s.LegacyId!) || treatments.Contains(s.LegacyId!)
+                .Where(s => statuses.Contains(s.LegacyId!) || events.Contains(s.LegacyId!)
                     || lowerUuids.Contains(s.LegacyId!) || upperUuids.Contains(s.LegacyId!));
         }
 
         var modes = snapshots.Select(p => PumpModeSpanKeys.Prefix + p.Id.ToString());
         return Refolded(db.StateSpans, which)
-            .Where(s => statuses.Contains(s.LegacyId!) || treatments.Contains(s.LegacyId!)
+            .Where(s => statuses.Contains(s.LegacyId!) || events.Contains(s.LegacyId!)
                 || lowerUuids.Contains(s.LegacyId!) || upperUuids.Contains(s.LegacyId!) || modes.Contains(s.LegacyId!));
     }
 
@@ -1564,6 +1868,56 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> GetDeletedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await UserDeletedKeysAsync(db, keys, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> IsPumpSuspensionCorrectedAsync(
+        IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince, DateTime since,
+        CancellationToken cancellationToken = default)
+    {
+        const string category = nameof(StateSpanCategory.PumpMode);
+        string[] keys = [.. statusKeys];
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        if ((await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, keys, cancellationToken)).Count > 0)
+            return true;
+
+        var name = MutationAuditInterceptor.EntityName(typeof(StateSpanEntity));
+        var edits = db.MutationAuditLog.Where(a => a.EntityType == name && a.CreatedAt >= since).Where(IsEditByAPerson);
+        return await db.WriteWithHistoryClampLiftedAsync(
+            lifted => db.ReadPlannedForAsync(keys.Length, token => db.StateSpans.IncludingDeleted().AsNoTracking()
+                .Where(s => s.Category == category)
+                .Where(s => keys.Contains(s.LegacyId!)
+                    || (s.LegacyId!.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix) && s.StartTimestamp <= through
+                        && (s.EndTimestamp == null ? s.StartTimestamp >= openSince : s.EndTimestamp > from)))
+                .WhereBlocksSpanRecreation()
+                .AnyAsync(s => s.DeletedAt >= since
+                    || (s.DeletedAt == null && s.EndTimestamp != null && edits.Any(a => a.EntityId == s.Id)), token), lifted),
+            cancellationToken);
+    }
+
+    /// <summary>Those of <paramref name="keys"/> a person's delete holds, of a row or of one since erased.</summary>
+    private static async Task<IReadOnlySet<string>> UserDeletedKeysAsync(
+        NocturneDbContext db, IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        var keyOf = KeysByForm(keys);
+        string[] forms = [.. keyOf.Keys];
+        var deleted = await db.WriteWithHistoryClampLiftedAsync(
+            lifted => db.ReadPlannedForAsync(forms.Length, token => db.UserTombstones<StateSpanEntity>()
+                .WhereCategoryIsCurrent()
+                .Where(s => forms.Contains(s.LegacyId!))
+                .Select(s => s.LegacyId!)
+                .ToListAsync(token), lifted),
+            ct);
+        var erased = await db.HeldKeysAsync<StateSpanEntity>(RecreationBlockKind.LegacyId, forms, ct);
+        return deleted.Concat(erased).Select(form => keyOf[form]).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlySet<string>> GetTakenKeysAsync(
         IReadOnlyCollection<string> originalIds,
         CancellationToken cancellationToken = default)
@@ -1588,21 +1942,11 @@ public class StateSpanRepository : IStateSpanRepository
 
         Guid[] ids = [.. snapshots.Select(t => t.Id)];
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        List<StatusSnapshotRow> rows =
-        [
-            .. await db.ApsSnapshots.IncludingDeleted().AsNoTracking()
-                .Where(e => e.DeletedAt != null && ids.Contains(e.Id))
-                .Select(e => new StatusSnapshotRow(e.Id, e.LegacyId, e.Device, e.Timestamp, e.OverrideJson))
-                .ToListAsync(cancellationToken),
-            .. await db.PumpSnapshots.IncludingDeleted().AsNoTracking()
-                .Where(e => e.DeletedAt != null && ids.Contains(e.Id))
-                .Select(e => new StatusSnapshotRow(e.Id, e.LegacyId, e.Device, e.Timestamp, null))
-                .ToListAsync(cancellationToken),
-            .. await db.UploaderSnapshots.IncludingDeleted().AsNoTracking()
-                .Where(e => e.DeletedAt != null && ids.Contains(e.Id))
-                .Select(e => new StatusSnapshotRow(e.Id, e.LegacyId, e.Device, e.Timestamp, null))
-                .ToListAsync(cancellationToken),
-        ];
+        var rows = await StatusOverrideSpans.ReadSnapshotRowsAsync(
+            db.ApsSnapshots.IncludingDeleted().Where(e => e.DeletedAt != null && ids.Contains(e.Id)),
+            db.PumpSnapshots.IncludingDeleted().Where(e => e.DeletedAt != null && ids.Contains(e.Id)),
+            db.UploaderSnapshots.IncludingDeleted().Where(e => e.DeletedAt != null && ids.Contains(e.Id)),
+            cancellationToken);
         if (rows.Count == 0)
             return [];
 
@@ -1613,60 +1957,91 @@ public class StateSpanRepository : IStateSpanRepository
             .Select(s => new { Row = s, ByUser = EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty) })
             .ToListAsync(cancellationToken);
 
+        Guid[] withdrawn = [.. spans.Where(s => !s.ByUser).Select(s => s.Row.Id)];
+        HashSet<Guid> edited = withdrawn.Length == 0
+            ? []
+            : await AuditRowsOf(db, withdrawn).Where(IsEditByAPerson)
+                .Select(a => a.EntityId!.Value)
+                .ToHashSetAsync(cancellationToken);
+
         var table = db.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!;
         var found = new List<DeletedStatusOverride>();
-        foreach (var deleted in spans)
+        foreach (var deleted in spans.Where(s => !edited.Contains(s.Row.Id)))
         {
             var span = StateSpanMapper.ToDomainModel(deleted.Row);
-            var openers = rows
-                .Where(r => LegacyIdCase.Stored(r.Key) == LegacyIdCase.Stored(deleted.Row.LegacyId)
-                    && r.Device == span.Source && r.Timestamp == span.StartTimestamp)
-                .ToList();
-            if (openers.Count > 0 && !span.Metadata.IsFromTreatment())
+            if (span.IsOpenedByOneOf(rows, out var sent))
                 found.Add(new DeletedStatusOverride(
-                    new StoredTombstone(table, deleted.Row.Id, CorrelationId: null, deleted.ByUser),
-                    span,
-                    openers.OrderByDescending(r => r.Id).Select(r => r.OverrideJson).FirstOrDefault(json => json is not null)));
+                    new StoredTombstone(table, deleted.Row.Id, CorrelationId: null, deleted.ByUser), span, sent));
         }
 
         return found;
-    }
-
-    private sealed record StatusSnapshotRow(Guid Id, string? LegacyId, string? Device, DateTime Timestamp, string? OverrideJson)
-    {
-        public string Key => LegacyId ?? MongoObjectId.FromGuid(Id);
     }
 
     /// <inheritdoc />
     public async Task<StateSpan> RestoreAsync(
         Guid id, WriteOrigin origin, CancellationToken cancellationToken = default)
     {
-        await using var db = await _contexts.CreateAsync(cancellationToken);
-        var restored = await db.ExecuteInTransactionAsync(async token =>
-        {
-            var row = await db.RestoreDeletedAsync<StateSpanEntity>(id, nameof(StateSpan), token);
-            return (await AnswerRestoredAsync(db, [row], token))[0];
-        }, ct: cancellationToken);
-        await PublishAsync(origin, created: [restored]);
-        return restored;
+        var restored = await RestoreGroupsAsync(
+            (db, token) => db.RestoreDeletedGroupAsync<StateSpanEntity>(id, nameof(StateSpan), token), origin, cancellationToken);
+        return restored.Restored[0];
     }
 
     /// <inheritdoc />
-    public async Task<BulkRestoreResult<StateSpan>> BulkRestoreAsync(
-        IEnumerable<Guid> ids, WriteOrigin origin, CancellationToken cancellationToken = default)
+    public Task<BulkRestoreResult<StateSpan>> BulkRestoreAsync(
+        IEnumerable<Guid> ids, WriteOrigin origin, CancellationToken cancellationToken = default) =>
+        RestoreGroupsAsync(
+            (db, token) => db.RestoreDeletedGroupAsync<StateSpanEntity>(ids, nameof(StateSpan), token), origin, cancellationToken);
+
+    /// <summary>
+    /// Restores the spans <paramref name="restore"/> picks and announces every span it brought back, the other
+    /// copies of their groups included, with the live spans whose place in a group, served id or end it changed.
+    /// </summary>
+    /// <returns>The spans asked for, and the ids left deleted.</returns>
+    private async Task<BulkRestoreResult<StateSpan>> RestoreGroupsAsync(
+        Func<NocturneDbContext, CancellationToken, Task<GroupRestore<StateSpanEntity>>> restore,
+        WriteOrigin origin,
+        CancellationToken cancellationToken)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var restored = await db.ExecuteInTransactionAsync(async token =>
+        var (answer, change) = await db.ExecuteInTransactionAsync(async token =>
         {
-            var rows = await db.RestoreDeletedAsync<StateSpanEntity>(ids, nameof(StateSpan), token);
-            return new BulkRestoreResult<StateSpan>
-            {
-                Restored = await AnswerRestoredAsync(db, rows.Restored, token),
-                Conflicts = rows.Conflicts,
-            };
+            var group = await restore(db, token);
+            List<StateSpanEntity> rows = [.. group.Restored, .. group.Copies];
+            var spans = await AnswerRestoredAsync(db, rows, token);
+            var moves = await MovesOfRestoreAsync(db, group, rows, token);
+            return (
+                new BulkRestoreResult<StateSpan>
+                {
+                    Restored = [.. spans.Take(group.Restored.Count)],
+                    Conflicts = group.Conflicts,
+                },
+                ChangeOf(
+                    origin,
+                    created: [.. rows.Zip(spans, (row, span) => new WrittenSpan(row, span))],
+                    moves: moves,
+                    beside: await MovedBesideAsync(db, moves, rows, token),
+                    neighbours: await StoredAsync(db, group.Reidentified.Union(group.Settled), token)));
         }, ct: cancellationToken);
-        await PublishAsync(origin, created: restored.Restored);
-        return restored;
+        await PublishAsync(change);
+        return answer;
+    }
+
+    /// <summary>
+    /// The copies <paramref name="group"/> hid and showed, with the flags of the restored <paramref name="rows"/> read
+    /// again: they were loaded before the restore locked their groups, and another write can relink them until then.
+    /// </summary>
+    private static async Task<CopyMoves> MovesOfRestoreAsync(
+        NocturneDbContext db, GroupRestore<StateSpanEntity> group, IReadOnlyList<StateSpanEntity> rows, CancellationToken ct)
+    {
+        Guid[] ids = [.. rows.Select(row => row.Id)];
+        var flags = await db.StateSpans.AsNoTracking()
+            .Where(s => ids.Contains(s.Id))
+            .Select(s => new { s.Id, s.IsDuplicate })
+            .ToListAsync(ct);
+        return new CopyMoves(
+            [.. group.Demoted, .. flags.Where(s => s.IsDuplicate).Select(s => s.Id)],
+            [.. group.Promoted, .. flags.Where(s => !s.IsDuplicate).Select(s => s.Id)],
+            Joined: []);
     }
 
     /// <summary>
@@ -1708,19 +2083,21 @@ public class StateSpanRepository : IStateSpanRepository
         var purged = await db.ExecuteInTransactionAsync(async ct =>
         {
             var replaced = await db.StateSpans.AsNoTracking().Where(s => s.Source == source).ToListAsync(ct);
+            var moved = new HashSet<Guid>();
             var count = await db.StateSpans.PurgeAsync(
-                s => s.Source == source, StateSpanSupersessionExtensions.ReleaseCause.Replaced, ct);
+                s => s.Source == source, StateSpanSupersessionExtensions.ReleaseCause.Replaced, moved, ct);
             var written = stateSpans.Select(StateSpanMapper.ToEntity).ToList();
             db.StateSpans.AddRange(written);
             await db.SaveChangesAsync(ct);
-            await db.SupersedeByArrivedAsync([.. written.Select(s => s.Id)], asGiven: true, ct);
+            moved.UnionWith((await db.SupersedeByArrivedAsync([.. written.Select(s => s.Id)], asGiven: true, ct)).Keys);
             return (
                 Purged: count,
                 Vanished: (IReadOnlyList<StateSpan>)[.. replaced.Select(StateSpanMapper.ToDomainModel)],
-                Created: (IReadOnlyList<StateSpan>)[.. written.Select(StateSpanMapper.ToDomainModel)]);
+                Created: AsStored(written),
+                Neighbours: await StoredAsync(db, moved, ct));
         }, ct: cancellationToken);
         if (purged.Purged > 0 || stateSpans.Count > 0)
-            await PublishAsync(origin, created: purged.Created, deleted: purged.Vanished);
+            await PublishAsync(ChangeOf(origin, created: purged.Created, deleted: purged.Vanished, neighbours: purged.Neighbours));
     }
 
     /// <inheritdoc />
@@ -1748,12 +2125,48 @@ public class StateSpanRepository : IStateSpanRepository
         CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
+        if (category == StateSpanCategory.TemporaryTarget)
+            return await RunningTargetAtAsync(db, state, at, cancellationToken);
+
         var categoryString = category.ToString();
         var entity = await Readable(db)
             .Where(s => s.Category == categoryString && (state == null || s.State == state))
             .ActiveAt(s => s.StartTimestamp, s => s.EndTimestamp, at)
             .ExcludeDuplicates()
             .OrderByDescending(s => s.StartTimestamp)
+            .FirstOrDefaultAsync(cancellationToken);
+        return entity is null ? null : Served(db, entity);
+    }
+
+    /// <summary>
+    /// The target running at <paramref name="at"/> by <see cref="TemporaryTargetRuns"/>. Only the spans at the
+    /// newest start are read: every earlier target was ended there.
+    /// </summary>
+    private static async Task<StateSpan?> RunningTargetAtAsync(
+        NocturneDbContext db, string? state, DateTime at, CancellationToken cancellationToken)
+    {
+        var started = Readable(db)
+            .Where(s => s.Category == nameof(StateSpanCategory.TemporaryTarget) && s.StartTimestamp <= at)
+            .ExcludeDuplicates();
+        var spans = await NewestFirst(started
+                .Where(s => s.StartTimestamp == started.Max(n => (DateTime?)n.StartTimestamp)))
+            .ToListAsync(cancellationToken);
+        return TemporaryTargetRuns.Of(spans.Select(s => Served(db, s)))
+            .Where(run => (run.EndMills is null || run.EndMills > at.ToMills()) && (state is null || run.Span.State == state))
+            .Select(run => run.Span)
+            .FirstOrDefault();
+    }
+
+    /// <inheritdoc />
+    public async Task<StateSpan?> GetNewestPumpSuspensionAsync(DateTime to, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var category = nameof(StateSpanCategory.PumpMode);
+        var entity = await NewestFirst(Readable(db)
+                .Where(s => s.Category == category && s.StartTimestamp <= to
+                    && (s.EndTimestamp == null || s.EndTimestamp != s.StartTimestamp))
+                .Where(StateSpanSuccession.OnLine(PumpModeLine.Suspension))
+                .ExcludeDuplicates())
             .FirstOrDefaultAsync(cancellationToken);
         return entity is null ? null : Served(db, entity);
     }
@@ -1841,11 +2254,17 @@ public class StateSpanRepository : IStateSpanRepository
                         .ToListAsync(cancellationToken);
                     entities.AddRange(newest.Where(s => s.EndTimestamp == null));
                 }
-                else if (StateSpanSuccession.ExclusiveCategories.Contains(category))
+                else if (StateSpanSuccession.ExclusiveCategories.Contains(category)
+                    && !StateSpanSuccessionRule.EndsOnlyAtRunning(category))
                 {
                     var newest = await NewestFirst(before).FirstOrDefaultAsync(cancellationToken);
                     if (newest is { EndTimestamp: null })
                         entities.Add(newest);
+
+                    // A target keeps its planned end in the store, so it can reach into a window that begins
+                    // after a later target or cancel ended it (TemporaryTargetRuns).
+                    if (newest is not null && category == nameof(StateSpanCategory.TemporaryTarget))
+                        entities.RemoveAll(s => s.Category == category && s.StartTimestamp < newest.StartTimestamp);
                 }
                 else
                 {
@@ -2016,20 +2435,32 @@ public class StateSpanRepository : IStateSpanRepository
     /// <param name="stateSpans">The collection of activity state spans to create.</param>
     /// <param name="origin">Whether the write is live or a backfill import.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The activity state spans created or updated.</returns>
+    /// <returns>The activity state spans created or updated, with those the writer's history clamp refused.</returns>
     public async Task<BulkWrite<StateSpan>> CreateActivitiesAsStateSpansAsync(
         IEnumerable<StateSpan> stateSpans,
         WriteOrigin origin,
         CancellationToken cancellationToken = default
     )
     {
-        var upserted = await UpsertBatchAsync(stateSpans.ToList(), origin, keyed: false, cancellationToken);
+        var spans = stateSpans.ToList();
+        var rejected = new List<BulkWriteRejection<StateSpan>>();
+        var writes = await StoreRefusal.WriteEachRefusedAloneAsync(
+            spans,
+            batch => UpsertBatchAsync(batch, origin, keyed: false, activities: true, cancellationToken),
+            (span, refusal) =>
+            {
+                _logger.LogRefused(nameof(StateSpan), refusal.Message, span.Source ?? "api", refusal);
+                rejected.Add(new(spans.FindIndex(s => ReferenceEquals(s, span)), span, refusal.Message));
+            },
+            refuses: ex => ex is HistoryClampRefusalException);
+        List<StateSpanUpsert> upserted = [.. writes.SelectMany(w => w)];
         List<StateSpan> Of(Func<UpsertOutcome, bool> outcome) =>
             [.. upserted.Where(w => w.Outcome is { } o && outcome(o)).Select(w => w.Span)];
         return new BulkWrite<StateSpan>(Of(_ => true), upserted.Count(w => w.Outcome is null && !w.HeldByAnotherSource))
         {
             Updated = Of(o => o == UpsertOutcome.Updated),
             Unchanged = Of(o => o == UpsertOutcome.Unchanged),
+            Rejected = rejected,
         };
     }
 
@@ -2047,7 +2478,7 @@ public class StateSpanRepository : IStateSpanRepository
         WriteOrigin origin,
         CancellationToken cancellationToken = default
     ) => EditByIdAsync(
-        id, stateSpan, Activities, keepRecordId: true, refuseEndBeforeStart: false, origin, cancellationToken);
+        id, stateSpan, Activities, keepRecordId: true, activity: true, origin, cancellationToken);
 
     /// <summary>
     /// Delete an Activity state span by ID

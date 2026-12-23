@@ -2,7 +2,8 @@
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { deltaColorClass } from "@nocturne/ui/glucose";
-  import { formatGlucoseDelta, relativeAge, bgText } from "#lib/utils/formatting.js";
+  import { formatGlucoseDelta, relativeAge } from "#lib/utils/formatting.js";
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import { GlucoseUnavailable, GlucoseValueIndicator } from "#lib/components/shared/index.js";
   import * as Sidebar from "#lib/components/ui/sidebar/index.js";
@@ -29,15 +30,21 @@
   // This header is the glucose surface on a phone unless the Current Glucose widget is showing —
   // CurrentBGDisplay hides itself below @md — so it carries the same stale/disconnected states.
   const value = $derived(glucose.value);
-  const lastUpdated = $derived(realtimeStore?.lastUpdated ?? 0);
+  const lastUpdated = $derived(realtimeStore?.lastUpdated ?? null);
   const tileVariant = $derived(getGlucoseTileVariant(glucose.status));
   const now = $derived(realtimeStore?.now ?? Date.now());
-  const displayCurrentBG = $derived(value === null ? "\u2014" : bgText(value, units));
+  const displayCurrentBG = $derived(
+    value === null ? "\u2014" : shownGlucose(value, glucose.outsideSensorRange, units)
+  );
   const isStale = $derived(isCurrentReadingStale(realtimeStore));
   const isDisconnected = $derived(realtimeStore?.connectionUnavailable ?? false);
   const isLoading = $derived(value === null && !(realtimeStore?.currentReadingLoaded ?? true));
   const readingText = $derived(
-    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected)
+    glucoseReadingText(
+      glucose,
+      units,
+      (realtimeStore?.currentReadingLoaded ?? true) && !isStale && !isDisconnected
+    )
   );
   const statusText = $derived(
     isDisconnected ? "Connection error" : relativeAge(lastUpdated, { now, fallback: "Unknown" })
@@ -86,7 +93,7 @@
 
   <!-- Current BG display on the right -->
   {#if realtimeStore}
-    <div class="flex items-center gap-2">
+    <div class="first-reading flex items-center gap-2">
       {#if value === null && !isLoading}
         <GlucoseUnavailable
           class="sr-only"

@@ -659,6 +659,55 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         second.Updated.Should().HaveCount(takesOver ? 1 : 0);
     }
 
+    /// <summary>The group is served under the id of the target stored first, until that one goes.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task A_temporary_target_that_a_deleted_one_hid_is_announced(bool firstGoes, bool takenBack)
+    {
+        const string first = "5f00000000000000000000f1";
+        const string second = "5f00000000000000000000f2";
+        var held = (await AnnouncedAsync(TemporaryTarget(first, DataSources.MyLifeConnector))).Created.Single();
+        await AnnouncedAsync(TemporaryTarget(second, DataSources.AndroidAps));
+        var (key, source) = firstGoes ? (first, DataSources.MyLifeConnector) : (second, DataSources.AndroidAps);
+
+        var told = await AnnouncedAsync(service =>
+        {
+            if (!takenBack)
+                return service.DeleteFromSourceAsync(source, new HashSet<string> { key });
+            var invalid = TemporaryTarget(key, source);
+            invalid.IsValid = false;
+            return service.CreateTreatmentsAsync([invalid]);
+        });
+
+        var served = (await ServedSpansAsync()).Should().ContainSingle().Subject;
+        told.Removed.Select(t => t.Id).Should().Equal(firstGoes ? [held.Id] : []);
+        told.Created.Select(t => t.Id).Should().Equal(firstGoes ? [served.Id] : []);
+        told.Updated.Should().BeEmpty();
+    }
+
+    /// <summary>The drop runs in a scope the clamp does not reach, and is announced as the clamped writer reads it.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(48)]
+    public async Task A_clamped_writers_meal_sent_again_without_its_carbs_is_announced_as_it_reads(int hoursAgo)
+    {
+        Treatment Sent(string eventType, double? carbs) => new()
+        {
+            Id = "5f00000000000000000000f3", EventType = eventType, Insulin = carbs is null ? 2.35 : null, Carbs = carbs,
+            Mills = DateTimeOffset.UtcNow.AddHours(-hoursAgo).ToUnixTimeMilliseconds() / 60_000 * 60_000, DataSource = DataSources.AndroidAps,
+        };
+        var carbs = (await AnnouncedAsync(Sent("Carb Correction", 24))).Created.Single();
+
+        var told = await AnnouncedAsync(Sent("Correction Bolus", null), clamped: true);
+
+        told.Created.Should().ContainSingle().Which.Insulin.Should().Be(2.35);
+        told.Updated.Should().BeEmpty();
+        told.Removed.Select(t => t.Id).Should().Equal(hoursAgo < 24 ? [carbs.Id] : []);
+    }
+
     /// <summary>The clamp hides the group the meal's bolus is a copy in, and every row the meal wrote.</summary>
     [Fact]
     public async Task A_clamped_writers_old_meal_with_a_hidden_bolus_is_announced_as_its_carbs()
@@ -685,6 +734,93 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         created.Insulin.Should().BeNull();
     }
 
+    /// <summary>Clients hold the older dose, whichever of the two reads show; the clamped writer cannot see it.</summary>
+    [Theory]
+    [InlineData(DataSources.TidepoolConnector, DataSources.MyLifeConnector, "Correction Bolus")]
+    [InlineData(DataSources.MyLifeConnector, DataSources.AndroidAps, "Correction Bolus")]
+    [InlineData(DataSources.TidepoolConnector, DataSources.MyLifeConnector, "Temp Basal")]
+    public async Task A_clamped_writers_copy_of_a_dose_it_cannot_see_is_not_announced(
+        string firstSource, string secondSource, string eventType)
+    {
+        await AnnouncedAsync(OldDose("5f00000000000000000000e5", eventType, firstSource));
+
+        var told = await AnnouncedAsync(OldDose("5f00000000000000000000e6", eventType, secondSource), clamped: true);
+
+        told.Created.Should().BeEmpty();
+        told.Updated.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_clamped_writers_meal_whose_bolus_takes_an_unseen_dose_over_is_announced_as_its_carbs()
+    {
+        await AnnouncedAsync(OldDose("5f00000000000000000000e7", "Correction Bolus", DataSources.TidepoolConnector));
+
+        var told = await AnnouncedAsync(
+            OldDose("5f00000000000000000000e8", "Meal Bolus", DataSources.MyLifeConnector), clamped: true);
+
+        told.Updated.Should().BeEmpty();
+        var created = told.Created.Should().ContainSingle().Subject;
+        created.Carbs.Should().Be(24);
+        created.Insulin.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_clamped_writers_old_dose_with_no_copy_is_announced()
+    {
+        var told = await AnnouncedAsync(
+            OldDose("5f00000000000000000000e9", "Correction Bolus", DataSources.MyLifeConnector), clamped: true);
+
+        told.Created.Should().ContainSingle().Which.Insulin.Should().Be(2.35);
+    }
+
+    /// <summary>Reads never serve the log, so no client holds the carbs yet, also where the clamp hides the log.</summary>
+    [Theory]
+    [InlineData("Carb Correction", 1)]
+    [InlineData("Meal Bolus", 1)]
+    [InlineData("Carb Correction", 48)]
+    [InlineData("Meal Bolus", 48)]
+    public async Task A_clamped_writers_carbs_beside_a_held_food_log_are_announced(string eventType, int hoursAgo)
+    {
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-hoursAgo).ToUnixTimeMilliseconds());
+        await InScopeAsync(s => s.GetRequiredService<ICarbIntakeRepository>().CreateAsync(
+            new CarbIntake
+            {
+                Timestamp = at.UtcDateTime,
+                Carbs = 24,
+                DataSource = DataSources.GoogleHealthConnector,
+                SyncIdentifier = FoodLogCarbs.Held(Guid.CreateVersion7()),
+            },
+            WriteOrigin.Live));
+
+        var upload = new Treatment
+        {
+            Id = "5f00000000000000000000ea",
+            EventType = eventType,
+            Mills = at.ToUnixTimeMilliseconds(),
+            Insulin = eventType == "Meal Bolus" ? 2.35 : null,
+            Carbs = 24,
+            DataSource = DataSources.MyLifeConnector,
+        };
+        var told = await AnnouncedAsync(upload, clamped: true);
+
+        told.Updated.Should().BeEmpty();
+        var created = told.Created.Should().ContainSingle().Subject;
+        created.Carbs.Should().Be(24);
+        created.Insulin.Should().Be(eventType == "Meal Bolus" ? 2.35 : null);
+    }
+
+    private static Treatment OldDose(string id, string eventType, string source) => new()
+    {
+        Id = id,
+        EventType = eventType,
+        Mills = AtMills,
+        Insulin = eventType == "Temp Basal" ? null : 2.35,
+        Carbs = eventType == "Meal Bolus" ? 24 : null,
+        Absolute = eventType == "Temp Basal" ? 1.2 : null,
+        Duration = eventType == "Temp Basal" ? 30 : null,
+        DataSource = source,
+    };
+
     private static Treatment TemporaryTarget(string id, string source) => new()
     {
         Id = id,
@@ -696,12 +832,15 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
         DataSource = source,
     };
 
-    private Task<ServedChanges> AnnouncedAsync(Treatment upload, bool clamped = false) => InScopeAsync(async s =>
+    private Task<ServedChanges> AnnouncedAsync(Treatment upload, bool clamped = false) =>
+        AnnouncedAsync(service => service.CreateTreatmentsAsync([upload]), clamped);
+
+    private Task<ServedChanges> AnnouncedAsync(Func<TreatmentService, Task> write, bool clamped = false) => InScopeAsync(async s =>
     {
         if (clamped)
             s.GetRequiredService<ICategoryReadContext>().ClampMemberHistory();
         var told = new ServedChanges();
-        await ActivatorUtilities.CreateInstance<TreatmentService>(s, (IDataEventSink<Treatment>)told).CreateTreatmentsAsync([upload]);
+        await write(ActivatorUtilities.CreateInstance<TreatmentService>(s, (IDataEventSink<Treatment>)told));
         return told;
     });
 
@@ -710,12 +849,15 @@ public class DuplicateGroupServingIntegrationTests(ApiIntegrationTestFixture fix
     {
         public List<Treatment> Created { get; } = [];
         public List<Treatment> Updated { get; } = [];
+        public List<Treatment> Removed { get; } = [];
 
         public Task OnServedChangedAsync(
-            IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, CancellationToken ct = default)
+            IReadOnlyList<Treatment> created, IReadOnlyList<Treatment> updated, IReadOnlyList<Treatment> removed,
+            CancellationToken ct = default)
         {
             Created.AddRange(created);
             Updated.AddRange(updated);
+            Removed.AddRange(removed);
             return Task.CompletedTask;
         }
     }

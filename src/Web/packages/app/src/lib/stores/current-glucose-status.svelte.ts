@@ -1,9 +1,11 @@
 import { untrack } from "svelte";
 import { getSummary } from "#lib/api/generated/summaries.generated.remote.js";
-import type { GlucoseStatus, V4SummaryResponse } from "@nocturne/api-client";
+import type { GlucoseStatus, SensorRangeSide, V4SummaryResponse } from "@nocturne/api-client";
 import { isReadingStale, staleAfterMs } from "@nocturne/ui/glucose";
 import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
+import { rangeSideOf } from "#lib/utils/shown-glucose.svelte.js";
+import { readingKey, type ReadingIdentity, type ServedReading } from "./first-reading";
 
 /** Longest a superseded reading stays on screen while the summary catches up. */
 export const PAIR_HOLD_MS = 5000;
@@ -17,32 +19,36 @@ export const SUMMARY_MAX_AGE_MS = 5 * 60_000;
 /** After this long a read counts as failed, so one that never answers does not block the next. */
 export const SUMMARY_DEADLINE_MS = 30_000;
 
-/** What tells one reading from another in the store: a corrected reading keeps its time. */
-export interface ReadingIdentity {
-  readonly mills?: number;
-  readonly sgv?: number | null;
-  readonly mgdl?: number | null;
-}
-
 type Reading = ReadingIdentity | null | undefined;
 
 /**
- * The reading's time and value as one key, undefined with no reading. The store's entry and the
- * summary's `sgv` both carry the stored mg/dL number unrounded, so they compare exactly.
+ * The query {@link keepSummaryFresh} holds while it runs. Kit drops a query and its answer once
+ * every object `getSummary()` returned for it is garbage collected, and a call made while its
+ * request is open then asks again.
  */
-function readingKey(reading: Reading): string | undefined {
-  return reading?.mills ? `${reading.mills}:${reading.sgv ?? reading.mgdl ?? 0}` : undefined;
+let heldQuery: ReturnType<typeof getSummary> | undefined;
+
+function summaryQuery(): ReturnType<typeof getSummary> {
+  return heldQuery ?? getSummary();
 }
 
 /**
  * The summary's reading, when it is `reading` and not an earlier one or an earlier value of it. The
  * query shows whichever answer arrived last, which can be an older one than is held.
  */
-function servedReading(reading: Reading) {
+function answeredReading(reading: Reading) {
   const key = readingKey(reading);
   if (!key) return undefined;
-  const answers = [getSummary().current, held];
-  return answers.map((answer) => answer?.current).find((served) => readingKey(served) === key);
+  const answers = [summaryQuery().current, held];
+  return answers.map((answer) => answer?.current).find((it) => readingKey(it) === key);
+}
+
+/**
+ * What the server said of `reading`: the summary, or else the document that brought the reading. A
+ * server's query holds no `current`, so there it is always the document.
+ */
+function servedReading(reading: Reading) {
+  return answeredReading(reading) ?? reading?.served;
 }
 
 /** Newest reading whose summary refresh failed; its predecessor is no longer held. */
@@ -113,12 +119,12 @@ function firstHoldEnd({ iobDetail, cobDetail, basal }: V4SummaryResponse): numbe
 
 async function readSummary(asked: number): Promise<void> {
   asks.push(asked);
-  const answer = getSummary().refresh();
+  const answer = summaryQuery().refresh();
   // An answer older than the one held leaves its ask behind, which would stop the clocks'
   // difference from being taken again once the server's clock has caught up.
   answer.then(
     () => {
-      const { current } = getSummary();
+      const { current } = summaryQuery();
       if (kept && current) hold(current);
       forgetAsk(asked);
     },
@@ -137,6 +143,8 @@ async function readSummary(asked: number): Promise<void> {
 
 interface SummaryTriggers {
   readonly currentEntry: Reading;
+  /** The document's reading, which is the current one until the store has its own. */
+  readonly firstReading: Reading;
   /** Changes when a record the summary is computed from may have changed. */
   readonly statusRevision: number;
 }
@@ -148,10 +156,10 @@ interface SummaryTriggers {
  * A new or corrected reading reads it at once, and so does an answer for another reading that
  * replaces the one for the current reading. Changes of other records are gathered for
  * {@link CHANGE_SETTLE_MS} first. A return to the page reads it, and so does the check that runs
- * while the page is visible, when the latest read failed or the summary is older than
- * {@link SUMMARY_MAX_AGE_MS}. The end of the first value's hold reads it too. One read is waited for
- * at a time, for at most {@link SUMMARY_DEADLINE_MS}. One given up can still answer, and replaces
- * only an older summary.
+ * while the page is visible, when the latest read failed, the first load has not answered within
+ * {@link SUMMARY_DEADLINE_MS}, or the summary is older than {@link SUMMARY_MAX_AGE_MS}. The end of
+ * the first value's hold reads it too. One read is waited for at a time, for at most
+ * {@link SUMMARY_DEADLINE_MS}. One given up can still answer, and replaces only an older summary.
  *
  * While `enabled`, the first load starts straight away rather than once the store has a reading, so
  * it runs alongside the store's own initial load instead of a round-trip after it.
@@ -165,7 +173,12 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   let firstLoadFailed = false;
   let settling: ReturnType<typeof setTimeout> | undefined;
   let seenRevision: number | undefined;
+  // Whether the read that gives the document's summary a date, this page's first load, is open.
+  let datingFirst = $state(false);
   let servedKey: string | undefined;
+
+  // Its status came with the document, and the first load, already asked for, is what confirms it.
+  const isDocumentReading = (reading: Reading) => !!reading && reading === source.firstReading;
 
   const read = singleFlightWithRerun(async () => {
     const key = readingKey(source.currentEntry);
@@ -177,6 +190,8 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
       // The values shown stay until they no longer hold; the next check reads again.
       failed = true;
       failedRefreshKey = key;
+    } finally {
+      datingFirst = false;
     }
   });
 
@@ -188,7 +203,8 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
 
   function readWhenDue() {
     const old = Math.abs(Date.now() - askedAt) >= SUMMARY_MAX_AGE_MS;
-    if (failed || firstLoadFailed || old) readNow();
+    const firstLate = firstAsk !== undefined && Date.now() - firstAsk >= SUMMARY_DEADLINE_MS;
+    if (failed || firstLoadFailed || firstLate || old) readNow();
   }
 
   $effect(() => {
@@ -196,21 +212,23 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
       firstAsk = undefined;
       return;
     }
+    heldQuery = getSummary();
     // A summary already here was asked for at a time nobody noted.
-    const answered = untrack(() => getSummary().ready);
+    const answered = untrack(() => summaryQuery().ready);
     firstAsk ??= Date.now();
     asks = answered ? [] : [firstAsk];
     kept = true;
     return () => {
       kept = false;
       held = undefined;
+      heldQuery = undefined;
       asks = [];
     };
   });
 
   $effect(() => {
     if (!on) return;
-    const summary = getSummary();
+    const summary = summaryQuery();
     const { current } = summary;
     firstLoadFailed = !summary.ready && !summary.loading;
     untrack(() => {
@@ -219,7 +237,10 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
         forgetAsk(firstAsk);
         firstAsk = undefined;
       }
-      if (!dated) readNow();
+      if (!dated) {
+        datingFirst = true;
+        readNow();
+      }
     });
   });
 
@@ -240,16 +261,18 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   $effect(() => {
     if (!on) return;
     const key = readingKey(source.currentEntry);
-    const summary = untrack(() => getSummary());
+    const summary = untrack(() => summaryQuery());
     // Tracked so the effect runs once more when the first load lands: started before the
     // store had a reading, it may describe an older one than the store now shows.
+    const dating = datingFirst;
     const firstLoadSettled = summary.ready;
     if (!key) return;
     untrack(() => {
       // The first load reads the newest reading when it lands; refreshing it now would be a
       // second request. A later refresh in flight may predate this reading, so it does not count.
-      const firstLoadInFlight = !firstLoadSettled && summary.loading;
-      if (firstLoadInFlight || servedReading(source.currentEntry)) return;
+      const firstLoadInFlight = dating || (!firstLoadSettled && summary.loading);
+      const reading = source.currentEntry;
+      if (firstLoadInFlight || isDocumentReading(reading) || answeredReading(reading)) return;
       readNow();
     });
   });
@@ -260,7 +283,11 @@ export function keepSummaryFresh(source: SummaryTriggers, enabled: () => boolean
   $effect(() => {
     const reading = on ? source.currentEntry : undefined;
     const key = readingKey(reading);
-    if (servedReading(reading)) {
+    if (isDocumentReading(reading)) {
+      servedKey = undefined;
+      return;
+    }
+    if (answeredReading(reading)) {
       servedKey = key;
       return;
     }
@@ -312,16 +339,25 @@ export const summaryReads = {
 };
 
 interface ReadingAgeSource {
-  readonly currentEntry: { readonly mills?: number } | null | undefined;
-  readonly lastUpdated: number;
+  readonly currentEntry:
+    | { readonly mills?: number; readonly served?: ServedReading }
+    | null
+    | undefined;
+  readonly lastUpdated: number | null;
   readonly now: number;
 }
 
-/** Whether the store's newest reading is too old to show as current. True for an absent store. */
+/**
+ * Whether the store's newest reading is too old to show as current. True for an absent store and
+ * for a reading with no time, and false with no reading, since there is none to be old.
+ */
 export function isCurrentReadingStale(store: ReadingAgeSource | null | undefined): boolean {
   if (!store) return true;
+  if (store.lastUpdated === null) return !!store.currentEntry;
   // With no reading there is nothing the summary could describe, so it is not asked for.
-  const served = store.currentEntry?.mills ? getSummary().current?.staleAfterMills : undefined;
+  const served = store.currentEntry?.mills
+    ? (summaryQuery().current?.staleAfterMills ?? store.currentEntry.served?.staleAfterMills)
+    : undefined;
   return isReadingStale(store.lastUpdated, store.now, served);
 }
 
@@ -334,6 +370,8 @@ export interface DisplayedGlucose {
    * rather than a reading of 0.
    */
   readonly value: number | null;
+  /** The side of the sensor's range glucose was past, so {@link value} is a stand-in. */
+  readonly outsideSensorRange: SensorRangeSide | undefined;
   readonly bgDelta: number | null;
   readonly direction: string;
   readonly status: GlucoseStatus | undefined;
@@ -414,6 +452,7 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
         key,
         mills: reading.mills,
         currentBG: store!.currentBG,
+        outsideSensorRange: rangeSideOf(reading.outsideSensorRange),
         bgDelta: currentGlucoseChange(reading),
         direction: store!.direction,
         status,
@@ -444,7 +483,7 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
     if (currentGlucoseStatus(reading) !== undefined) return undefined;
     if (holdExpiredFor === key || failedRefreshKey === key) return undefined;
     const gap = reading.mills - lastPaired.mills;
-    if (gap < 0 || gap > staleAfterMs(getSummary().current?.staleAfterMills)) return undefined;
+    if (gap < 0 || gap > staleAfterMs(summaryQuery().current?.staleAfterMills)) return undefined;
     return lastPaired;
   }
 
@@ -458,6 +497,10 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
     get value() {
       const mgdl = this.currentBG;
       return mgdl > 0 ? mgdl : null;
+    },
+    get outsideSensorRange() {
+      const pair = held();
+      return pair ? pair.outsideSensorRange : rangeSideOf(store?.currentEntry?.outsideSensorRange);
     },
     get bgDelta() {
       const pair = held();

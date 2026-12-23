@@ -28,7 +28,6 @@ import Clock from "@lucide/svelte/icons/clock";
 import Cpu from "@lucide/svelte/icons/cpu";
 import Droplet from "@lucide/svelte/icons/droplet";
 import FileSearch from "@lucide/svelte/icons/file-search";
-import Hammer from "@lucide/svelte/icons/hammer";
 import House from "@lucide/svelte/icons/house";
 import LifeBuoy from "@lucide/svelte/icons/life-buoy";
 import Link from "@lucide/svelte/icons/link";
@@ -121,8 +120,16 @@ const ENGLISH_PALETTE_KEYWORDS = {
   settingsConnectors: ["connectors", "dexcom", "libre", "glooko"],
   settingsMigration: ["nightscout", "migration", "import", "transition", "mongodb"],
   settingsSite: ["site", "tenant", "name", "display name", "address"],
-  settingsAppBuilds: ["aaps", "build", "apk", "github", "keystore", "signing key"],
-  settingsIntegrations: ["discord", "bot", "chat", "integrations", "alerts"],
+  settingsIntegrations: [
+    "chat",
+    "bot",
+    "discord",
+    "slack",
+    "telegram",
+    "whatsapp",
+    "integrations",
+    "alerts",
+  ],
   settingsDataQuality: ["data quality", "gaps", "thresholds"],
   settingsTherapy: ["therapy", "treatment", "insulin type"],
   settingsPatient: ["patient", "demographic", "details", "target group", "consensus"],
@@ -216,9 +223,16 @@ export function paletteKeywordWords(): Record<PaletteKeywordKey, string[]> {
     // @wc-include
     settingsSite: ["site", "tenant", "name", "display name", "address"],
     // @wc-include
-    settingsAppBuilds: ["AAPS", "build", "APK", "GitHub", "keystore", "signing key"],
-    // @wc-include
-    settingsIntegrations: ["Discord", "bot", "chat", "integrations", "alerts"],
+    settingsIntegrations: [
+      "chat",
+      "bot",
+      "Discord",
+      "Slack",
+      "Telegram",
+      "WhatsApp",
+      "integrations",
+      "alerts",
+    ],
     // @wc-include
     settingsDataQuality: ["data quality", "gaps", "thresholds"],
     // @wc-include
@@ -560,24 +574,15 @@ export function paletteItems(
       scope: "tenant.settings",
     },
     {
-      id: "settings-app-builds",
-      label: "App builds",
-      group: "settings",
-      keywords: paletteKeywords("settingsAppBuilds", words),
-      icon: Hammer,
-      href: "/settings/app-builds",
-      scope: "tenant.settings",
-    },
-    {
       // Kept while the label and href moved on: pinned and recent ids persist in local storage,
       // and one that no longer matches an item is dropped from a user's pins without a word.
       id: "settings-integrations",
       // The parent /settings/integrations has no page of its own; only this child does.
-      label: "Discord",
+      label: "Chat accounts",
       group: "settings",
       keywords: paletteKeywords("settingsIntegrations", words),
       icon: Link,
-      href: "/settings/integrations/discord",
+      href: "/settings/integrations/chat",
     },
     {
       id: "settings-data-quality",

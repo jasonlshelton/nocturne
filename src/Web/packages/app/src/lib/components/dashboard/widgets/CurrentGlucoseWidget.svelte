@@ -12,13 +12,13 @@
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { getDirectionInfo } from "#lib/utils/direction-info.svelte.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
   import {
     formatGlucoseDelta,
     getUnitLabel,
     relativeAge,
     time,
-    bgText,
     typedPercent,
   } from "#lib/utils/formatting.js";
   import { getCurrentBatteryStatus } from "#lib/api/generated/batteries.generated.remote.js";
@@ -49,7 +49,11 @@
   // The mobile header speaks the reading below this width, so the dashboard stays silent there.
   const isMobile = new IsMobile();
   const readingText = $derived(
-    glucoseReadingText(glucose, units, !isLoading && !isStale && !isDisconnected)
+    glucoseReadingText(
+      glucose,
+      units,
+      realtimeStore.currentReadingLoaded && !isStale && !isDisconnected
+    )
   );
   const announcement = $derived(isMobile.current ? "" : readingText.announcement);
   const DirectionIcon = $derived(directionInfo.icon);
@@ -92,7 +96,9 @@
       />
       <span class="sr-only">{directionInfo.label}</span>
     {/if}
-    <span class="text-xs font-semibold @[9rem]:text-sm">{unitLabel}</span>
+    {#if !glucose.outsideSensorRange}
+      <span class="text-xs font-semibold @[9rem]:text-sm">{unitLabel}</span>
+    {/if}
   </span>
 {/snippet}
 
@@ -105,7 +111,7 @@
       </p>
     {:else}
       <p
-        class="flex items-center gap-1.5 text-sm whitespace-nowrap text-muted-foreground tabular-nums"
+        class="first-reading flex items-center gap-1.5 text-sm whitespace-nowrap text-muted-foreground tabular-nums"
         title={time(lastUpdated)}
       >
         {#if isStale}
@@ -159,7 +165,7 @@
 {/snippet}
 
 <WidgetCard title="Current glucose" subtitleSnippet={lastReading}>
-  <div class="flex flex-col gap-3">
+  <div class="first-reading flex flex-col gap-3">
     <!-- The dashboard header hands this mark over while the widget carries the reading;
          see routes/(authenticated)/+page.svelte. -->
     <div
@@ -174,7 +180,11 @@
         />
       {/if}
       <GlucoseValueIndicator
-        displayValue={glucose.value === null ? "\u2014" : bgText(glucose.value, units)}
+        displayValue={
+          glucose.value === null
+            ? "\u2014"
+            : shownGlucose(glucose.value, glucose.outsideSensorRange, units)
+        }
         variant={tileVariant}
         {isLoading}
         {isStale}

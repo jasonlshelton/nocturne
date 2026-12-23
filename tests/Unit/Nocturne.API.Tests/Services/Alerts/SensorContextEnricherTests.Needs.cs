@@ -7,6 +7,7 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
@@ -53,7 +54,7 @@ public partial class SensorContextEnricherTests
         [ContextFactWrites.TimeZone] = [nameof(DataNeedsSet.NeedsTenantTimeZone)],
         [ContextFactWrites.SensorState] = [nameof(DataNeedsSet.NeedsSensorState)],
         [ContextFactWrites.ApsDetermination] = [nameof(DataNeedsSet.NeedsApsDetermination)],
-        [ContextFactWrites.TargetRange] = [nameof(DataNeedsSet.NeedsTargetRange)],
+        [ContextFactWrites.TargetRange] = [nameof(DataNeedsSet.NeedsTargetRange), nameof(DataNeedsSet.NeedsGlucoseBucket)],
         [ContextFactWrites.GlucoseSeries] = [nameof(DataNeedsSet.NeedsGlucoseSeries)],
         [ContextFactWrites.Fluid] = [nameof(DataNeedsSet.NeedsFluid)],
     };
@@ -63,15 +64,6 @@ public partial class SensorContextEnricherTests
     {
         [ContextFactWrites.Glucose] = "the base context carries the newest reading; only its bucket is fetched",
         [ContextFactWrites.DoNotDisturb] = "read on every pass, since suppression applies to every rule",
-    };
-
-    /// <summary>
-    /// The flags declared beside a fact's own though the engine does not name their fact: a target is the
-    /// schedule entry at the tenant's local time.
-    /// </summary>
-    private static readonly Dictionary<string, string> DeclaredBeside = new()
-    {
-        [ContextFactWrites.TargetRange] = nameof(DataNeedsSet.NeedsTenantTimeZone),
     };
 
     private static readonly PropertyInfo[] Flags =
@@ -191,13 +183,12 @@ public partial class SensorContextEnricherTests
         var needed = measured
             .Concat(reads.Where(fact => !AlwaysInTheContext.ContainsKey(fact) && FlagsThatFill[fact].Length == 1)
                 .Select(fact => FlagsThatFill[fact][0]))
-            .Concat(reads.Where(DeclaredBeside.ContainsKey).Select(fact => DeclaredBeside[fact]))
             .ToHashSet();
         var set = Flags.Where(flag => IsSet(declared, flag)).Select(flag => flag.Name).ToList();
         needed.Except(set).Should().BeEmpty(
             "RuleDataNeeds must declare each of these flags for {0}, or its data is never fetched", kind);
         set.Except(needed).Should().BeEmpty(
-            "{0} reads nothing these flags fetch: list one that must stay, with its reason, in DeclaredBeside", kind);
+            "{0} reads nothing these flags fetch", kind);
         reads.Where(fact => !AlwaysInTheContext.ContainsKey(fact) && !FlagsThatFill[fact].Any(needed.Contains))
             .Should().BeEmpty("{0} reads these facts, so a flag that fills each must be needed", kind);
         answers.Should().OnlyContain(answer => answer.Declared == answer.Full,
@@ -308,8 +299,9 @@ public partial class SensorContextEnricherTests
         _treatmentService.Setup(s => s.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { new Treatment { Mills = halfHourAgo.ToMills(), Carbs = 20, Insulin = 2 } });
         FluidRecordsAre((30, 250m));
-        _tempBasalRepository.Setup(r => r.GetActiveAtAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TempBasal { StartTimestamp = halfHourAgo, EndTimestamp = Now.AddMinutes(30), Rate = 2, ScheduledRate = 1 });
+        PumpDeliveryStores.HoldTempBasals(
+            _tempBasalRepository,
+            new TempBasal { StartTimestamp = halfHourAgo, EndTimestamp = Now.AddMinutes(30), Rate = 2, ScheduledRate = 1 });
 
         _predictionService.Setup(p => p.GetPredictionsAsync(It.IsAny<string?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GlucosePredictionResponse

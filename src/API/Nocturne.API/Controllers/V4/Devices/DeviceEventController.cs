@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
@@ -14,6 +13,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.API.Controllers.V4.Devices;
@@ -53,7 +53,8 @@ namespace Nocturne.API.Controllers.V4.Devices;
 public class DeviceEventController(
     IDeviceEventRepository repo,
     IPatientDeviceRepository patientDevices,
-    IPatientDeviceStamper deviceStamper)
+    IPatientDeviceStamper deviceStamper,
+    ITreatmentService treatments)
     : V4CrudControllerBase<DeviceEvent, UpsertDeviceEventRequest, UpsertDeviceEventRequest, IDeviceEventRepository>(repo)
 {
     /// <inheritdoc/>
@@ -91,7 +92,6 @@ public class DeviceEventController(
     /// <param name="eventType">Optional filter to restrict results to events of any of these types.</param>
     /// <param name="ct">Cancellation token.</param>
     [HttpGet]
-    [RemoteQuery]
     [ProducesResponseType(typeof(PaginatedResponse<DeviceEvent>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PaginatedResponse<DeviceEvent>>> GetAll(
@@ -209,6 +209,17 @@ public class DeviceEventController(
     protected override Task<ObjectResult?> OnBeforeUpdateAsync(
         DeviceEvent model, UpsertDeviceEventRequest request, DeviceEvent existing, CancellationToken ct)
         => ApplyAttributionAsync(model, request, existing.PatientDeviceId, ct);
+
+    /// <inheritdoc/>
+    protected override async Task DeleteRecordAsync(Guid id, CancellationToken ct)
+    {
+        await base.DeleteRecordAsync(id, ct);
+        await treatments.SettleDeletedPumpEventsAsync([id]);
+    }
+
+    /// <inheritdoc/>
+    protected override Task OnAfterRestoreAsync(DeviceEvent restored, CancellationToken ct) =>
+        treatments.FoldRestoredPumpEventsAsync([restored.Id]);
 
     protected override DeviceEvent MapCreateToModel(UpsertDeviceEventRequest request) => new DeviceEvent
     {

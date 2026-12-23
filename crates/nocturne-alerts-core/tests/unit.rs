@@ -479,6 +479,7 @@ fn held_rule(condition_type: ConditionKind, condition_params: Value) -> Rule {
         glucose_freshness: DEFAULT_GLUCOSE_FRESHNESS,
         enabled_at: None,
         supersedes: Vec::new(),
+        severity: None,
         renotify: None,
     }
 }
@@ -726,6 +727,29 @@ fn time_since_last_carb_missing_anchor_is_positive_infinity() {
             &ctx
         )
     );
+}
+
+#[test]
+fn a_missing_temp_basal_is_false_and_an_unknown_one_is_unknown() {
+    let unknown_temp: SensorContext =
+        serde_json::from_value(json!({ "active_temp_basal_unknown": true })).unwrap();
+    for metric in ["rate", "percent_of_scheduled"] {
+        for operator in ["<=", ">"] {
+            let payload = json!({"metric": metric, "operator": operator, "value": 0});
+            assert_eq!(
+                Truth::False,
+                eval_payload(
+                    ConditionKind::TempBasal,
+                    &payload,
+                    &SensorContext::default()
+                )
+            );
+            assert_eq!(
+                Unknown,
+                eval_payload(ConditionKind::TempBasal, &payload, &unknown_temp)
+            );
+        }
+    }
 }
 
 #[test]
@@ -1363,6 +1387,7 @@ fn relapsing_low_rule() -> Rule {
         glucose_freshness: DEFAULT_GLUCOSE_FRESHNESS,
         enabled_at: None,
         supersedes: Vec::new(),
+        severity: None,
         renotify: None,
     }
 }

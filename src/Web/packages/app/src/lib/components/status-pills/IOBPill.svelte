@@ -1,8 +1,10 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { formatInsulinDisplay, time } from "#lib/utils/formatting.js";
+  import { readGapText } from "#lib/utils/read-gap-text.svelte.js";
   import StatusPill from "./StatusPill.svelte";
   import { missingSettingInfo } from "#lib/utils/missing-therapy-setting.svelte.js";
+  import { extendedBolusCountedWholeText } from "#lib/utils/extended-bolus-text.svelte.js";
   import type { IOBPillData, PillInfoItem } from "#lib/types/status-pills.js";
 
   interface IOBPillProps {
@@ -17,14 +19,18 @@
   const info = $derived.by((): PillInfoItem[] => {
     if (!data) {
       return noInsulinActionTime
-        ? missingSettingInfo(["insulin_action_time"], page.data.effectivePermissions)
+        ? missingSettingInfo(["insulin_action_time"], page.data.effectivePermissions, undefined)
         : [];
     }
 
     const items: PillInfoItem[] = [];
 
     // Last bolus info
-    if (data.lastBolus) {
+    if (data.lastBolus === null) {
+      items.push({ label: "Last bolus", value: readGapText() });
+    } else if (data.lastBolus === "pending") {
+      items.push({ label: "Last bolus", value: "Loading…" });
+    } else if (data.lastBolus) {
       const when = time(data.lastBolus.mills);
       const amount = `${formatInsulinDisplay(data.lastBolus.insulin)}U`;
       items.push({ label: "Last bolus", value: `${amount} @ ${when}` });
@@ -33,6 +39,10 @@
     // Basal IOB
     if (data.basalIob != null) {
       items.push({ label: "Basal IOB", value: `${data.basalIob.toFixed(2)}U` });
+    }
+
+    if (data.extendedBolusCountedWhole) {
+      items.push({ label: "Extended bolus", value: extendedBolusCountedWholeText() });
     }
 
     // Source information

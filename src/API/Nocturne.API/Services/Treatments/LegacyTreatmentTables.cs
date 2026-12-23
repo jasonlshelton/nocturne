@@ -58,7 +58,7 @@ internal readonly record struct LegacyTreatmentRange(
 /// One record fetched for projection, carrying the table that owns it, the row's primary key, the
 /// creation and modification stamps of the row it came from, and whether that row is soft-deleted,
 /// which only a modified-since read and a time-range read that includes deleted rows return.
-/// <see cref="ServedAs"/> is the id of another row whose identity the record is served under
+/// <see cref="ServedAs"/> is the id another row is served under, when the record is served under that row's identity
 /// (<see cref="ILegacyTreatmentTable.ServeAsync"/>).
 /// </summary>
 internal readonly record struct FetchedRecord(
@@ -68,14 +68,23 @@ internal readonly record struct FetchedRecord(
     DateTime Created,
     DateTime Modified,
     bool Deleted = false,
-    Guid? ServedAs = null
+    string? ServedAs = null
 );
 
 /// <summary>
-/// A live duplicate group a write hid a member of: the row reads show it as, its live members this table
-/// serves, and whether a copy the write inserted fills a field of the treatment served.
+/// A live duplicate group a write linked or wrote a member of: the row reads show it as, its live members this
+/// table serves, whether a copy the write inserted fills a field of the treatment served, and whether the group
+/// has a live member the write did not insert, which this table may not serve.
 /// </summary>
-internal sealed record ShownCopies(FetchedRecord Shown, IReadOnlyList<FetchedRecord> Members, bool Filled);
+internal sealed record ShownCopies(FetchedRecord Shown, IReadOnlyList<FetchedRecord> Members, bool Filled, bool HasStored);
+
+/// <summary>
+/// What reads served before a delete took records: <paramref name="Shown"/> under the id it was served as, the
+/// record they show in its place, if any, the deleted copies they hid, and whether <paramref name="Left"/> is the same
+/// record, which such a copy filled.
+/// </summary>
+internal readonly record struct RowBeforeDelete(
+    FetchedRecord Shown, FetchedRecord? Left, IReadOnlyList<FetchedRecord> Hidden, bool Unfilled = false);
 
 /// <summary>Food breakdown rows for the carb intakes of one projected page, keyed by carb intake.</summary>
 internal sealed class CarbFoodIndex
@@ -206,11 +215,25 @@ internal interface ILegacyTreatmentTable
         NocturneDbContext context, IReadOnlyCollection<Guid> recordIds, CancellationToken ct);
 
     /// <summary>
-    /// The duplicate groups of <paramref name="hidden"/>, rows a write left as copies reads hide, each once,
-    /// given the rows it <paramref name="inserted"/>. A group reads do not show the writer is left out.
+    /// The duplicate groups of <paramref name="rows"/>, which a write linked or wrote over, each once, given the
+    /// rows it <paramref name="inserted"/>. A group reads do not show the writer is left out.
     /// </summary>
     Task<IReadOnlyList<ShownCopies>> CopiesAsync(
-        NocturneDbContext context, IReadOnlyCollection<Guid> hidden, IReadOnlySet<Guid> inserted, CancellationToken ct);
+        NocturneDbContext context, IReadOnlyCollection<Guid> rows, IReadOnlySet<Guid> inserted, CancellationToken ct);
+
+    /// <summary>
+    /// What this table served of the records of <paramref name="deleted"/> before a write deleted them, each duplicate
+    /// group once, given those of them that were hidden <paramref name="copies"/>.
+    /// </summary>
+    Task<IReadOnlyList<RowBeforeDelete>> BeforeDeleteAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> deleted, IReadOnlySet<Guid> copies, CancellationToken ct);
+
+    /// <summary>
+    /// The live records among <paramref name="ids"/>, non-primary copies left out as <see cref="ModifiedSinceAsync"/>
+    /// leaves them out.
+    /// </summary>
+    Task<IReadOnlyList<FetchedRecord>> LiveByIdAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> ids, CancellationToken ct);
 
     /// <summary>The treatment ids this table's live records were written under.</summary>
     IQueryable<string> TreatmentKeys(NocturneDbContext context);
@@ -514,7 +537,7 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
         [
             .. rows.Zip(served, (row, record) => record is null
                 ? (FetchedRecord?)null
-                : row with { Record = record.Record, ServedAs = record.ServedAsAnother ? record.Id : null }),
+                : row with { Record = record.Record, ServedAs = record.ServedAsAnother ? ServedId(record) : null }),
         ];
     }
 
@@ -525,11 +548,40 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ShownCopies>> CopiesAsync(
-        NocturneDbContext context, IReadOnlyCollection<Guid> hidden, IReadOnlySet<Guid> inserted, CancellationToken ct) =>
+        NocturneDbContext context, IReadOnlyCollection<Guid> rows, IReadOnlySet<Guid> inserted, CancellationToken ct) =>
     [
-        .. (await DuplicateGroupServing.GroupsOfAsync<TEntity>(context, hidden, ct))
-            .Select(g => new ShownCopies(Fetch(g.Primary), [.. g.Members.Select(Fetch)], FilledBy(g, inserted))),
+        .. (await DuplicateGroupServing.GroupsOfAsync<TEntity>(context, rows, ct))
+            .Select(g => new ShownCopies(
+                Fetch(g.Primary), [.. g.Members.Select(Fetch)], FilledBy(g, inserted),
+                HasStored: g.Members.Any(m => !inserted.Contains(m.Id)))),
     ];
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RowBeforeDelete>> BeforeDeleteAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> deleted, IReadOnlySet<Guid> copies, CancellationToken ct) =>
+    [
+        .. (await DuplicateGroupServing.BeforeDeleteAsync<TEntity>(context, deleted, copies, serves: null, ct))
+            .Select(before => new RowBeforeDelete(
+                Fetch(before.Shown) with
+                {
+                    Deleted = false,
+                    ServedAs = before.Identity == before.Shown ? null : ServedId(before.Identity.Id, before.Identity.LegacyId),
+                },
+                before.Left.Where(row => !row.IsDuplicate).Select(row => (FetchedRecord?)Fetch(row)).FirstOrDefault(),
+                [.. before.Members.Where(row => row.DeletedAt is not null && row != before.Shown).Select(Fetch)],
+                before.Left.Contains(before.Shown)
+                    && FilledFrom(before.Shown, before.Members) != FilledFrom(before.Shown, before.Left))),
+    ];
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<FetchedRecord>> LiveByIdAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        LiveAsync(context, e => ids.Contains(e.Id), ct);
+
+    private static string ServedId(ServedRecord<TRecord> served) => ServedId(served.Id, served.LegacyId);
+
+    private static string ServedId(Guid id, string? legacyId) =>
+        typeof(TRecord) == typeof(TempBasal) ? TempBasalToTreatmentMapper.ServedId(id, legacyId) : id.ToString();
 
     /// <summary>A stored double can be NaN or infinite, which the default options refuse to write.</summary>
     private static readonly JsonSerializerOptions AnyNumber =
@@ -540,14 +592,15 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
     {
         var copies = group.Members.Where(m => m.Id != group.Primary.Id).ToList();
         var stored = copies.Where(c => !inserted.Contains(c.Id)).ToList();
-        return stored.Count < copies.Count && FilledFrom(copies) != FilledFrom(stored);
+        return stored.Count < copies.Count && FilledFrom(group.Primary, copies) != FilledFrom(group.Primary, stored);
+    }
 
-        string FilledFrom(List<TEntity> fillers)
-        {
-            var primary = toRecord(group.Primary);
-            DuplicateCopyFill.Fill(primary, [.. fillers.Select(toRecord)]);
-            return JsonSerializer.Serialize(project(primary, CarbFoodIndex.Empty), AnyNumber);
-        }
+    /// <summary>The treatment <paramref name="shown"/> is served as when the others of <paramref name="members"/> fill it.</summary>
+    private string FilledFrom(TEntity shown, IEnumerable<TEntity> members)
+    {
+        var record = toRecord(shown);
+        DuplicateCopyFill.Fill(record, [.. members.Where(m => m.Id != shown.Id).Select(toRecord)]);
+        return JsonSerializer.Serialize(project(record, CarbFoodIndex.Empty), AnyNumber);
     }
 }
 
@@ -735,7 +788,7 @@ internal sealed class LegacyStateSpanTable(
         [
             .. rows.Zip(served, (row, span) => span is null
                 ? (FetchedRecord?)null
-                : row with { Record = span.Record, ServedAs = span.ServedAsAnother ? span.Id : null }),
+                : row with { Record = span.Record, ServedAs = span.ServedAsAnother ? span.Id.ToString() : null }),
         ];
     }
 
@@ -758,9 +811,9 @@ internal sealed class LegacyStateSpanTable(
     /// <inheritdoc />
     /// <remarks>A span is never filled. A member this table does not serve was never sent to a client.</remarks>
     public async Task<IReadOnlyList<ShownCopies>> CopiesAsync(
-        NocturneDbContext context, IReadOnlyCollection<Guid> hidden, IReadOnlySet<Guid> inserted, CancellationToken ct)
+        NocturneDbContext context, IReadOnlyCollection<Guid> rows, IReadOnlySet<Guid> inserted, CancellationToken ct)
     {
-        var groups = await DuplicateGroupServing.GroupsOfAsync<StateSpanEntity>(context, hidden, ct);
+        var groups = await DuplicateGroupServing.GroupsOfAsync<StateSpanEntity>(context, rows, ct);
         if (groups.Count == 0)
             return [];
 
@@ -773,7 +826,29 @@ internal sealed class LegacyStateSpanTable(
                 .Select(g => new ShownCopies(
                     Fetched(reached[g.Primary.Id]),
                     [.. g.Members.Where(m => served.ContainsKey(m.Id)).Select(m => Fetched(served[m.Id]))],
-                    Filled: false)),
+                    Filled: false,
+                    HasStored: g.Members.Any(m => !inserted.Contains(m.Id)))),
+        ];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FetchedRecord>> LiveByIdAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        [.. (await ReadVisibleAsync(
+            context, Rows(context).Where(s => ids.Contains(s.Id)), (shown, token) => shown.ToListAsync(token), ct)).Select(Fetched)];
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RowBeforeDelete>> BeforeDeleteAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> deleted, IReadOnlySet<Guid> copies, CancellationToken ct)
+    {
+        var before = await DuplicateGroupServing.BeforeDeleteAsync<StateSpanEntity>(context, deleted, copies, Served, ct);
+        var left = await ReachedAsync(context, [.. before.SelectMany(b => b.Left.Take(1)).Select(s => s.Id)], ct);
+        return
+        [
+            .. before.Select(b => new RowBeforeDelete(
+                Fetched(b.Shown) with { Deleted = false, ServedAs = b.Identity.Id == b.Shown.Id ? null : b.Identity.Id.ToString() },
+                b.Left.Count > 0 && left.TryGetValue(b.Left[0].Id, out var reached) ? Fetched(reached) : null,
+                Hidden: [])),
         ];
     }
 }
@@ -788,8 +863,23 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     /// <inheritdoc />
     /// <remarks>An activation is never linked as a duplicate.</remarks>
     public Task<IReadOnlyList<ShownCopies>> CopiesAsync(
-        NocturneDbContext context, IReadOnlyCollection<Guid> hidden, IReadOnlySet<Guid> inserted, CancellationToken ct) =>
+        NocturneDbContext context, IReadOnlyCollection<Guid> rows, IReadOnlySet<Guid> inserted, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<ShownCopies>>([]);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<RowBeforeDelete>> BeforeDeleteAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> deleted, IReadOnlySet<Guid> copies, CancellationToken ct)
+    {
+        var rows = await Served(context.ProfileActivations.IncludingDeleted().AsNoTracking())
+            .Where(a => deleted.Contains(a.Id) && a.DeletedAt != null)
+            .ToListAsync(ct);
+        return [.. rows.Select(row => new RowBeforeDelete(Fetched(row) with { Deleted = false }, Left: null, Hidden: []))];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FetchedRecord>> LiveByIdAsync(
+        NocturneDbContext context, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        [.. (await Rows(context).Where(a => ids.Contains(a.Id)).ToListAsync(ct)).Select(Fetched)];
 
     /// <inheritdoc />
     public string RecordType => nameof(ProfileActivation);
@@ -1019,6 +1109,18 @@ internal static class LegacyTreatmentTables
                 TargetBottom = (double?)metadata.TryReadDecimal("targetBottom"),
                 Reason = metadata.TryReadString("reason"),
                 Units = metadata.TryReadString("units"),
+            }),
+        new(StateSpanCategory.LoopSuspension,
+            StateSpanOrigin.WrittenFromTreatment,
+            (_, metadata) => new Treatment
+            {
+                EventType = TreatmentTypes.OpenApsOffline,
+                Duration = UploadedDuration(metadata),
+                DurationIsUploaded = UploadedDuration(metadata) is not null,
+                DurationInMilliseconds = (long?)metadata.TryReadDecimal(ProfileSpanMetadata.DurationInMillisecondsKey),
+                OriginalDuration = (long?)metadata.TryReadDecimal(ProfileSpanMetadata.OriginalDurationKey),
+                Reason = metadata.TryReadString("reason"),
+                AdditionalProperties = UploadedFields(metadata, OfflineMarkers.UploadedFields),
             }),
     ];
 
@@ -1333,7 +1435,7 @@ internal static class LegacyTreatmentTables
                 Timeshift = span.UploadedTimeshift,
                 Reason = metadata.TryReadString("reason"),
                 OriginalProfileName = span.OriginalProfileName,
-                OriginalDuration = (int?)span.OriginalDuration,
+                OriginalDuration = span.OriginalDuration,
             };
         }
 
@@ -1360,6 +1462,7 @@ internal static class LegacyTreatmentTables
         treatment.UtcOffset = (int?)metadata.TryReadDecimal(StateSpanMetadataExtensions.UtcOffsetKey);
         UploadedPumpFields.RestoreFromMetadata(treatment, metadata);
         TreatmentClientId.RestoreFromMetadata(treatment, metadata);
+        UploadedRest.RestoreFromMetadata(treatment, metadata);
     }
 
     /// <summary>The models of <see cref="All"/>.</summary>
@@ -1556,20 +1659,8 @@ internal static class LegacyTreatmentTables
     )
     {
         var paired = new HashSet<object>(ReferenceEqualityComparer.Instance);
-
-        var boluses = Correlated<Bolus>(records);
-        var carbs = Correlated<CarbIntake>(records);
-
-        foreach (var key in boluses.Select(g => g.Key).Union(carbs.Select(g => g.Key)))
+        foreach (var (bolus, carb, deleted) in MealsOf(records))
         {
-            var mealBolus = MealHalf(boluses[key].Select(b => b.Record));
-            var mealCarb = MealHalf(carbs[key].Select(c => c.Record));
-            if (mealBolus is null || mealCarb is null)
-                continue;
-
-            var bolus = boluses[key].First(b => ReferenceEquals(b.Record, mealBolus));
-            var carb = carbs[key].First(c => ReferenceEquals(c.Record, mealCarb));
-
             paired.Add(bolus.Record);
             paired.Add(carb.Record);
 
@@ -1580,15 +1671,34 @@ internal static class LegacyTreatmentTables
                 WithNotes(
                     ProjectMealBolus(bolus.Record, carb.Record, foods.For(carb.Record.Id)),
                     bolus.Record.LegacyId ?? carb.Record.LegacyId,
-                    key.Deleted,
+                    deleted,
                     notes,
                     deletedNotes),
                 TimeBounds.Earlier(bolus.Record.CreatedAt, carb.Record.CreatedAt),
                 TimeBounds.Later(bolus.Modified, carb.Modified),
-                key.Deleted));
+                deleted));
         }
 
         return paired;
+    }
+
+    /// <summary>The bolus and the carb intake of <paramref name="records"/> served as each Meal Bolus.</summary>
+    internal static IEnumerable<((Bolus Record, DateTime Modified) Bolus, (CarbIntake Record, DateTime Modified) Carbs, bool Deleted)> MealsOf(
+        IReadOnlyList<FetchedRecord> records)
+    {
+        var boluses = Correlated<Bolus>(records);
+        var carbs = Correlated<CarbIntake>(records);
+        foreach (var key in boluses.Select(g => g.Key).Union(carbs.Select(g => g.Key)))
+        {
+            if (MealHalf(boluses[key].Select(b => b.Record)) is not { } mealBolus
+                || MealHalf(carbs[key].Select(c => c.Record)) is not { } mealCarbs)
+                continue;
+
+            yield return (
+                boluses[key].First(b => ReferenceEquals(b.Record, mealBolus)),
+                carbs[key].First(c => ReferenceEquals(c.Record, mealCarbs)),
+                key.Deleted);
+        }
     }
 
     /// <summary>
@@ -1638,6 +1748,8 @@ internal static class LegacyTreatmentTables
                 ?? TreatmentTypes.MealBolus,
             Mills = bolus.Mills,
             Insulin = bolus.Insulin,
+            Programmed = bolus.Programmed,
+            Unabsorbed = bolus.Unabsorbed,
             PreBolus = TreatmentUploadedPreBolus.Of(bolus.AdditionalProperties),
             Carbs = carb.Carbs,
             FoodType = TreatmentFood.DeriveFoodType(foods),
@@ -1652,6 +1764,7 @@ internal static class LegacyTreatmentTables
             Automatic = bolus.Automatic,
         };
         BolusUploadedFields.Restore(treatment, bolus);
+        UploadedRest.RestoreCarbs(treatment, carb);
         return treatment;
     }
 
@@ -1667,6 +1780,8 @@ internal static class LegacyTreatmentTables
             EventType = TreatmentUploadedEventType.Of(bolus.AdditionalProperties) ?? TreatmentTypes.CorrectionBolus,
             Mills = bolus.Mills,
             Insulin = bolus.Insulin,
+            Programmed = bolus.Programmed,
+            Unabsorbed = bolus.Unabsorbed,
             PreBolus = TreatmentUploadedPreBolus.Of(bolus.AdditionalProperties),
             DataSource = bolus.DataSource,
             SyncIdentifier = bolus.SyncIdentifier,
@@ -1706,6 +1821,7 @@ internal static class LegacyTreatmentTables
         };
         UploadedAppFields.RestoreAll(treatment, carb.AdditionalProperties, carb.App, carb.Device);
         UploadedPumpFields.RestoreWithPumpId(treatment, carb.AdditionalProperties);
+        UploadedRest.Restore(treatment, carb.AdditionalProperties);
         return treatment;
     }
 
@@ -1747,11 +1863,15 @@ internal static class LegacyTreatmentTables
         };
         UploadedAppFields.RestoreAll(treatment, bgCheck.AdditionalProperties, bgCheck.App, bgCheck.Device);
         UploadedPumpFields.RestoreWithPumpId(treatment, bgCheck.AdditionalProperties);
+        UploadedRest.Restore(treatment, bgCheck.AdditionalProperties);
         return treatment;
     }
 
     private static Treatment ProjectNote(Note note)
     {
+        var duration = note.IsAnnouncement
+            ? KeptField.Double(note.AdditionalProperties, StateSpanMetadataExtensions.UploadedDurationKey)
+            : null;
         var treatment = new Treatment
         {
             Id = note.Id.ToString(),
@@ -1763,12 +1883,15 @@ internal static class LegacyTreatmentTables
             Mills = note.Mills,
             Notes = note.Text,
             IsAnnouncement = note.IsAnnouncement,
+            Duration = duration,
+            DurationIsUploaded = duration is not null,
             DataSource = note.DataSource,
             SyncIdentifier = note.SyncIdentifier,
             UtcOffset = note.UtcOffset,
         };
         UploadedAppFields.RestoreAll(treatment, note.AdditionalProperties, note.App, note.Device);
         UploadedPumpFields.RestoreWithPumpId(treatment, note.AdditionalProperties);
+        UploadedRest.Restore(treatment, note.AdditionalProperties);
         return treatment;
     }
 
@@ -1791,6 +1914,7 @@ internal static class LegacyTreatmentTables
         };
         UploadedAppFields.RestoreAll(treatment, deviceEvent.AdditionalProperties, deviceEvent.App, deviceEvent.Device);
         UploadedPumpFields.RestoreWithPumpId(treatment, deviceEvent.AdditionalProperties);
+        UploadedRest.Restore(treatment, deviceEvent.AdditionalProperties);
         return treatment;
     }
 
@@ -1826,6 +1950,7 @@ internal static class LegacyTreatmentTables
         UploadedAppFields.RestoreAll(treatment, bc.AdditionalProperties, bc.App, bc.Device);
         UploadedPumpFields.RestoreWithPumpId(treatment, bc.AdditionalProperties);
         UploadedSyncIdentifier.Restore(treatment, bc.AdditionalProperties);
+        UploadedRest.Restore(treatment, bc.AdditionalProperties);
         return treatment;
     }
 }

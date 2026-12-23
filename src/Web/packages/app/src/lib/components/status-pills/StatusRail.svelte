@@ -163,9 +163,15 @@
     {:else if item === RailItemId.Loop}
       <LoopPill data={pills.loop} />
     {:else if item === RailItemId.Reservoir && realtimeStore.currentReservoir !== null}
-      <ReservoirPill reservoir={realtimeStore.currentReservoir} />
+      <ReservoirPill
+        reservoir={realtimeStore.currentReservoir}
+        atMills={realtimeStore.pumpValuesMills}
+      />
     {:else if item === RailItemId.LinkBattery && realtimeStore.currentLinkBatteryVoltage !== null}
-      <LinkBatteryPill voltage={realtimeStore.currentLinkBatteryVoltage} />
+      <LinkBatteryPill
+        voltage={realtimeStore.currentLinkBatteryVoltage}
+        atMills={realtimeStore.pumpValuesMills}
+      />
     {:else if item === RailItemId.Trackers}
       <TrackerPillBar
         instances={realtimeStore.trackerInstances}
@@ -183,7 +189,7 @@
 {#if !hideWhenEmpty || renderable.length > 0}
   <div
     class={cn(
-      "min-h-[calc(var(--pill-rows)*2.75rem+(var(--pill-rows)-1)*0.25rem)] min-w-0",
+      "first-reading min-h-[calc(var(--pill-rows)*2.75rem+(var(--pill-rows)-1)*0.25rem)] min-w-0",
       className
     )}
     style:--pill-rows={reservedPillRows}

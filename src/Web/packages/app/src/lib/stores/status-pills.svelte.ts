@@ -8,7 +8,7 @@ import {
   type V4OnBoardDetail,
   type V4SummaryResponse,
 } from "@nocturne/api-client";
-import { aidAlgorithmLabels } from "#lib/components/patient/labels.js";
+import { aidAlgorithmLabels } from "#lib/components/patient/labels.svelte.js";
 import {
   LoopStatus,
   type BasalPillData,
@@ -36,6 +36,8 @@ export interface StatusPills {
 interface CareRecords {
   readonly boluses: readonly Bolus[];
   readonly carbIntakes: readonly CarbIntake[];
+  lacksRowsSince(sinceMs: number, list: "boluses" | "carbIntakes"): boolean;
+  awaitsFirstRead(list: "boluses" | "carbIntakes"): boolean;
 }
 
 /** The newest record of the last day that has an amount. */
@@ -54,6 +56,10 @@ function newestOfDay<T extends { mills?: number }>(
   return newest;
 }
 
+function pendingRead(records: CareRecords, list: "boluses" | "carbIntakes"): "pending" | undefined {
+  return records.awaitsFirstRead(list) ? "pending" : undefined;
+}
+
 function algorithmLabel(algorithm: AidAlgorithm | null | undefined): string {
   switch (algorithm) {
     case AidAlgorithm.AndroidAps:
@@ -64,7 +70,7 @@ function algorithmLabel(algorithm: AidAlgorithm | null | undefined): string {
     case undefined:
       return "APS";
     default:
-      return aidAlgorithmLabels[algorithm];
+      return aidAlgorithmLabels()[algorithm];
   }
 }
 
@@ -90,12 +96,18 @@ function iobPill(
 ): IOBPillData | null {
   if (!iobKnown || iob == null || !iobDetail || !holds(iobDetail, now)) return null;
   const last = newestOfDay(records.boluses, (bolus) => bolus.insulin, now);
+  const hidden = records.lacksRowsSince(last?.mills ?? now - DAY_MS, "boluses");
   return {
     display: `${iob.toFixed(2)}U`,
     basalIob: iobDetail.basalIob ?? undefined,
     source: sourceLabel(iobDetail),
     device: iobDetail.device ?? undefined,
-    lastBolus: last && { mills: last.mills, insulin: last.amount },
+    lastBolus: hidden
+      ? null
+      : last
+        ? { mills: last.mills, insulin: last.amount }
+        : pendingRead(records, "boluses"),
+    extendedBolusCountedWhole: iobDetail.extendedBolusCountedWhole === true,
   };
 }
 
@@ -106,10 +118,15 @@ function cobPill(
 ): COBPillData | null {
   if (!cobKnown || cob == null || !cobDetail || !holds(cobDetail, now)) return null;
   const last = newestOfDay(records.carbIntakes, (intake) => intake.carbs, now);
+  const hidden = records.lacksRowsSince(last?.mills ?? now - DAY_MS, "carbIntakes");
   return {
     display: `${cob}g`,
     source: sourceLabel(cobDetail),
-    lastCarbs: last && { mills: last.mills, carbs: last.amount },
+    lastCarbs: hidden
+      ? null
+      : last
+        ? { mills: last.mills, carbs: last.amount }
+        : pendingRead(records, "carbIntakes"),
   };
 }
 
@@ -209,7 +226,12 @@ export function pillsOf(
   };
 }
 
+interface PillSource extends CareRecords {
+  /** The summary the document came with, shown until the page has its own. */
+  readonly firstSummary: V4SummaryResponse | null;
+}
+
 /** The status pills as of `now` by this device's clock. Reactive to the summary and the records. */
-export function statusPills(records: CareRecords, now: number): StatusPills {
-  return pillsOf(keptSummary(), records, serverTime(now));
+export function statusPills(source: PillSource, now: number): StatusPills {
+  return pillsOf(keptSummary() ?? source.firstSummary ?? undefined, source, serverTime(now));
 }

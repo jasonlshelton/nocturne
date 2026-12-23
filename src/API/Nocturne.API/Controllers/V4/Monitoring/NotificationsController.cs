@@ -48,6 +48,7 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 [ApiController]
 [Tags("Monitoring")]
 [Route("api/v4/notifications")]
+[SendsTreatmentsUpstream]
 public class NotificationsController : ControllerBase
 {
     private readonly IInAppNotificationService _notificationService;
@@ -131,7 +132,6 @@ public class NotificationsController : ControllerBase
 
     /// <inheritdoc cref="IInAppNotificationService.GetActiveNotificationsAsync"/>
     [HttpGet]
-    [RemoteQuery]
     [Authorize]
     [ProducesResponseType(typeof(List<InAppNotificationDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

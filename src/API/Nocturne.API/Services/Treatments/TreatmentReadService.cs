@@ -373,6 +373,8 @@ internal class TreatmentReadService : ITreatmentStore
         return served;
     }
 
+    /// <param name="stored">A treatment of the batch.</param>
+    /// <param name="records">What the treatment left stored (<see cref="TreatmentDecomposition.Of"/>).</param>
     private static StoredTreatment Sourced(StoredTreatment stored, DecompositionResult records) =>
         stored with
         {
@@ -394,13 +396,18 @@ internal class TreatmentReadService : ITreatmentStore
         StoreFailure.Is(ex) || (ex is OperationCanceledException && ct.IsCancellationRequested);
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<Treatment?>> ReadBackAsync(
+    public Task<TreatmentReadBack> ReadBackAsync(
         IReadOnlyList<StoredTreatment> stored, CancellationToken ct = default) =>
         _store.ReadBackAsync(stored, ct);
 
     /// <inheritdoc />
     public Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default) =>
         _projection.GetServedCopiesAsync(write, ct);
+
+    /// <inheritdoc />
+    public Task<ServedReshape> ReadReshapedAsync(
+        LinkedCopies write, IReadOnlySet<Guid> besideStored, CancellationToken ct = default) =>
+        _projection.GetReshapedAsync(write, besideStored, ct);
 
     /// <summary>
     /// Whether decomposing <paramref name="treatment"/> updated a record already stored for it: one of

@@ -305,12 +305,11 @@
                 size="sm"
                 aria-label="Delete role"
                 disabled={role.heldByTeam || role.aboveCaller}
-                aria-describedby={[
-                  role.heldByTeam ? teamReasonId : null,
-                  showsAboveReason ? aboveReasonId : null,
-                ]
-                  .filter(Boolean)
-                  .join(" ") || undefined}
+                aria-describedby={
+                  [role.heldByTeam ? teamReasonId : null, showsAboveReason ? aboveReasonId : null]
+                    .filter(Boolean)
+                    .join(" ") || undefined
+                }
                 onclick={() => openDeleteDialog(role)}
               >
                 <Trash2 class="h-3.5 w-3.5" />
@@ -347,7 +346,11 @@
     <div class="space-y-4 py-4">
       <div class="space-y-2">
         <Label for="create-name">Name</Label>
-        <Input id="create-name" bind:value={createName} placeholder="e.g. Caretaker, Viewer" />
+        <Input
+          id="create-name"
+          bind:value={createName}
+          placeholder="For example, Caretaker, Viewer"
+        />
       </div>
       <div class="space-y-2">
         <Label for="create-description">Description (optional)</Label>

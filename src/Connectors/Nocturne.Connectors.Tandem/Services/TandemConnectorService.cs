@@ -75,8 +75,7 @@ public partial class TandemConnectorService
             if (string.IsNullOrEmpty(pumperId))
             {
                 _logger.LogError("[{Source}] Tandem Source authentication failed", ConnectorSource);
-                result.Success = false;
-                result.Errors.Add("Authentication failed");
+                RecordFetchFailure(result, "Authentication failed", ConnectorSyncReason.SignInUnavailable);
                 return result;
             }
 
@@ -682,6 +681,15 @@ public partial class TandemConnectorService
 
         if (records.Boluses is { } decomposed)
         {
+            var withoutAmount = Inside(decomposed.WithoutAmount, at => at).Count;
+            if (withoutAmount > 0 && activeTypes.Contains(SyncDataType.Boluses))
+            {
+                result.DosesUnreadable += withoutAmount;
+                _logger.LogWarning(
+                    "[{Source}] Left out {Count} boluses with no delivered amount in the pump log",
+                    ConnectorSource, withoutAmount);
+            }
+
             await RedateAsync(result, activeTypes, SyncDataType.Boluses, Recorrecting ? decomposed.Boluses : [],
                 (treatments, moved) => treatments.RedateBolusesAsync(moved, ConnectorSource, cancellationToken));
             await PublishRecordTypeAsync(result, activeTypes,

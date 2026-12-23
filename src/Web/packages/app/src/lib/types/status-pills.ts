@@ -11,6 +11,8 @@ export interface PillInfoItem {
   /** Bold text shown before the value */
   lead?: string;
   tone?: "destructive";
+  /** Makes the value a link. Already resolved. */
+  href?: string;
 }
 
 export interface IOBPillData {
@@ -20,13 +22,20 @@ export interface IOBPillData {
   source?: string;
   /** The device that uploaded the IOB. */
   device?: string;
-  lastBolus?: { mills: number; insulin: number };
+  /**
+   * Absent when there was none in the last day, null when a missed read can hide a later one, and
+   * "pending" until the first read lands.
+   */
+  lastBolus?: { mills: number; insulin: number } | "pending" | null;
+  /** The IOB counts an extended bolus as given at its start: how it was given is not known. */
+  extendedBolusCountedWhole?: boolean;
 }
 
 export interface COBPillData {
   display: string;
   source?: string;
-  lastCarbs?: { mills: number; carbs: number };
+  /** See {@link IOBPillData.lastBolus}. */
+  lastCarbs?: { mills: number; carbs: number } | "pending" | null;
 }
 
 export interface BasalPillData {

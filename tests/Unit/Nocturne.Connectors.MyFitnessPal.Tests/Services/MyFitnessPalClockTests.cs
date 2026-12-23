@@ -169,6 +169,14 @@ public class MyFitnessPalClockTests
                 .Callback((IEnumerable<ConnectorFoodEntryImport> batch, string _, WriteOrigin _, CancellationToken _) =>
                     Imported.AddRange(batch))
                 .ReturnsAsync(new List<ConnectorFoodEntry>());
+            metadata
+                .Setup(p => p.FindMissingConnectorFoodEntriesAsync(
+                    It.IsAny<IEnumerable<string>>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync([]);
 
             State = publisher?.State as InMemoryConnectorStateStore ?? new InMemoryConnectorStateStore();
             var recording = new Mock<IConnectorPublisher>();
@@ -227,7 +235,8 @@ public class MyFitnessPalClockTests
                     "id": "{{e.Id}}",
                     "date": "{{e.Date}}",
                     "consumedAt": "12:00:00",
-                    "quantity": 1
+                    "quantity": 1,
+                    "consumedNutrientSet": { "totalCarbohydrates": 15 }
                   },
                   "syncEdgeInfo": { "operation": "UPSERT" }
                 }

@@ -5,8 +5,10 @@
   import {
     displayedGlucose,
     keepSummaryFresh,
+    keptSummary,
     isCurrentReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
+  import { isNewDocument } from "#lib/utils/served-with-document.js";
   import { getGlucoseTileVariant } from "#lib/utils/glucose-status.js";
   import { createAuthStore } from "#lib/stores/auth-store.svelte.js";
   import { authInterceptorState } from "#lib/api/auth-interceptor.js";
@@ -34,6 +36,7 @@
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { demoSubjectAccess } from "#lib/authorization/demo-subject.js";
   import DemoBanner from "#lib/components/layout/DemoBanner.svelte";
+  import ServedAtGuard from "#lib/components/layout/ServedAtGuard.svelte";
   import InitialReadsPrefetch from "#lib/components/layout/InitialReadsPrefetch.svelte";
   import GuestBanner from "#lib/components/layout/GuestBanner.svelte";
   import BackupSignInPrompt from "#lib/components/layout/BackupSignInPrompt.svelte";
@@ -55,7 +58,12 @@
   import "../../styles/coach-theme-overrides.css";
   import { createCoachMarkAdapter } from "#lib/coach-marks/adapter.js";
   import { createCoachRouter } from "#lib/coach-marks/router.js";
-  import { ONBOARDING_CORE_GATE, coachAudience, sequences } from "#lib/coach-marks/sequences.js";
+  import {
+    GLUCOSE_READ_GATE,
+    ONBOARDING_CORE_GATE,
+    coachAudience,
+    sequences,
+  } from "#lib/coach-marks/sequences.js";
   import { coachFor, coachLabels } from "#lib/coach-marks/copy.svelte.js";
   import CoachParamHandler from "#lib/coach-marks/CoachParamHandler.svelte";
   import CoachTakeover from "#lib/coach-marks/CoachTakeover.svelte";
@@ -83,6 +91,12 @@
   const tenantless: boolean = data.tenantless === true;
 
   const realtimeStore = createRealtimeStore(config);
+  realtimeStore.readsLiveData = () => data.canViewRealtimeData;
+  // svelte-ignore state_referenced_locally
+  if (data.canViewRealtimeData) {
+    realtimeStore.firstReading ??= page.data.firstReading ?? null;
+    realtimeStore.firstSummary ??= page.data.firstSummary ?? null;
+  }
   if (browser) realtimeStore.grantedScopes = () => data.effectivePermissions;
   // Started while this layout initialises, ahead of the page beneath it: effects run only once
   // the whole tree has hydrated, so the effect below would issue these reads a long task later.
@@ -95,6 +109,12 @@
       shareSummaryScopes.some((scope) => satisfiesScope(data.effectivePermissions, scope))
   );
   keepSummaryFresh(realtimeStore, () => data.canViewRealtimeData && summaryServed);
+  // The document's summary is judged by this device's clock, which only a new document confirms, and
+  // it must not return once the page has had its own.
+  $effect(() => {
+    if (keptSummary() || !data.canViewRealtimeData || !isNewDocument(page.data.servedAt))
+      realtimeStore.firstSummary = null;
+  });
   const authStore = createAuthStore(); // Initialize auth store in context
   refreshOnVisible(
     createShellRevalidator(
@@ -231,6 +251,7 @@
     const delta = glucose.bgDelta;
     const dir = glucose.direction;
     const variant = getGlucoseTileVariant(glucose.status);
+    const side = glucose.outsideSensorRange;
 
     if (enabled && bg > 0) {
       titleFaviconService.update(
@@ -241,7 +262,8 @@
         variant,
         isDisconnected,
         isStale,
-        title
+        title,
+        side
       );
     }
   });
@@ -263,6 +285,7 @@
   });
 </script>
 
+<ServedAtGuard servedAt={page.data.servedAt} />
 <InitialReadsPrefetch enabled={data.canViewRealtimeData} shareHost={data.isShareHost === true} />
 
 <CoachMarkProvider
@@ -270,7 +293,10 @@
   labels={coachLabels()}
   {sequences}
   {audience}
-  gates={{ [ONBOARDING_CORE_GATE]: data.onboardingComplete }}
+  gates={{
+    [ONBOARDING_CORE_GATE]: data.onboardingComplete,
+    [GLUCOSE_READ_GATE]: satisfiesScope(data.effectivePermissions, "glucose.read"),
+  }}
   router={coachRouter}
 >
   <CoachParamHandler />
@@ -378,7 +404,8 @@
                 <p class="text-destructive">{message}</p>
                 {#if stack}
                   <pre
-                    class="max-h-48 overflow-auto rounded bg-muted p-3 text-xs text-muted-foreground">{stack}</pre>
+                    class="max-h-48 overflow-auto rounded bg-muted p-3 text-xs text-muted-foreground"
+                    >{stack}</pre>
                 {/if}
                 <div class="flex gap-2">
                   <Button variant="outline" onclick={reset}>Retry</Button>

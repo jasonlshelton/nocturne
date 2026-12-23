@@ -193,6 +193,15 @@ public interface ITreatmentService
         string source, DateTime from, DateTime to, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Those of <paramref name="treatments"/> for which <paramref name="source"/> has a live row that keeps its dose
+    /// because the treatment's own cannot be read (<see cref="Treatment.UnreadDoses"/>), by reference, each with the
+    /// legacy id the row is stored under and the row's time, the latest when it keeps more than one. A treatment
+    /// published in this scope is found under the id it was stored under, whatever id the create gave it since.
+    /// </summary>
+    Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(
+        string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Page open or indefinite spans and active or recently ended Trio overrides from
     /// <paramref name="source"/> in start time and legacy id order, starting after <paramref name="after"/>.
     /// </summary>
@@ -317,6 +326,21 @@ public interface ITreatmentService
         DateTime from, DateTime? storedAfter, int count, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Takes back what the pump suspends and resumes among <paramref name="deviceEventIds"/>, device events already
+    /// deleted, and their deleted copies did to the pump suspensions: a suspend's suspension goes, and a resume's ends
+    /// at the next record that ends it.
+    /// </summary>
+    /// <remarks>The delete is committed, so this is not cancelled with its request, and a failure is logged.</remarks>
+    Task SettleDeletedPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
+
+    /// <summary>
+    /// Folds the pump suspends and resumes among <paramref name="deviceEventIds"/>, device events already restored, and
+    /// their copies into the pump suspensions.
+    /// </summary>
+    /// <remarks>As <see cref="SettleDeletedPumpEventsAsync"/>, it is not cancelled, and a failure is logged.</remarks>
+    Task FoldRestoredPumpEventsAsync(IReadOnlyCollection<Guid> deviceEventIds);
+
+    /// <summary>
     /// Folds the stored events <paramref name="deviceEventIds"/> names, of those
     /// <see cref="GetPumpSuspensionInputsAsync"/> lists, into the <see cref="StateSpanCategory.PumpMode"/>
     /// suspension spans again as one upload, as their decomposition folded them, and writes what changed.
@@ -328,6 +352,21 @@ public interface ITreatmentService
     Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
         IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Folds <paramref name="stored"/>, device events a connector just wrote, into the pump suspensions as one upload:
+    /// those the fold reads (<see cref="PumpSuspensionEvents.Reads"/>), in the order given. Events folded before write
+    /// nothing.
+    /// </summary>
+    Task FoldPumpSuspensionsAsync(IReadOnlyList<DeviceEvent> stored, WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Moves what <paramref name="redated"/>, device events of a connector about to be written at another time than they
+    /// are stored at, gave the pump suspensions: the start of a span its suspend opened, and an end or a start a resume
+    /// gave. A time a person set stays. Call it before the events are written, since it reads the times they are stored
+    /// at; run again after them it moves nothing.
+    /// </summary>
+    Task MovePumpSuspensionsAsync(IReadOnlyCollection<DeviceEvent> redated, WriteOrigin origin, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Delete multiple treatments with optional filtering
@@ -350,6 +389,15 @@ public sealed record TreatmentRepublish(IReadOnlyList<Treatment> Decompose, IRea
 {
     /// <summary>The write-back echoes among the treatments delivered, which are not written.</summary>
     public IReadOnlyList<Treatment> Echoes { get; init; } = [];
+
+    /// <summary>
+    /// The treatments delivered that are left as they are stored, since the source has not changed them. The stored
+    /// record may be of another type than the treatment: an edit made in Nocturne stands.
+    /// </summary>
+    public IReadOnlyList<Treatment> Unchanged { get; init; } = [];
+
+    /// <summary>The other treatments delivered that are not decomposed again, <see cref="Spans"/> among them.</summary>
+    public IReadOnlyList<Treatment> Unwritten { get; init; } = [];
 
     public int Count => Decompose.Count + Spans.Count;
 }

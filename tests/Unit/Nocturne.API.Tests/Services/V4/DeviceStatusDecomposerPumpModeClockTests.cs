@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.TestDoubles;
@@ -213,6 +214,31 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         (await SpansAsync(PumpModeState.Suspended)).Should().Equal([ended]);
         again.CreatedRecords.Concat(again.UpdatedRecords).Concat(again.UnchangedRecords).OfType<StateSpan>()
             .Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task APumpClockSetBackIntoAnEarlierSuspension_TheResumeCutsOnlyTheOneItEnds()
+    {
+        await FoldAsync(T.AddHours(-2), Suspension("before", T.AddHours(-2), suspended: false, clock: T.AddHours(-2)));
+        await FoldAsync(T.AddHours(-1), Suspension("suspend-1", T.AddHours(-1), suspended: true, clock: T.AddHours(-1)));
+        await FoldAsync(T.AddMinutes(-15), Suspension("resume-1", T.AddMinutes(-15), suspended: false, clock: T.AddMinutes(-15)));
+        await FoldAsync(T, Suspension("suspend-2", T, suspended: true, clock: T));
+        await FoldAsync(T.AddMinutes(10), Suspension("resume-2", T.AddMinutes(10), suspended: false, clock: T.AddMinutes(-50)));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().BeEquivalentTo(
+            [(T.AddHours(-1), (DateTime?)T.AddMinutes(-15)), (T, (DateTime?)T.AddMinutes(10))]);
+    }
+
+    [Fact]
+    public async Task ASuspensionAPersonEnded_KeepsThatEnd_WhenThePumpSaysLaterThatItDelivers()
+    {
+        await FoldAsync(T.AddHours(-1), Suspension("before", T.AddHours(-1), suspended: false));
+        await FoldAsync(T, Suspension("suspend", T, suspended: true));
+        await EndByHandAsync(T, T.AddMinutes(20));
+
+        await FoldAsync(T.AddHours(1), Suspension("resume", T.AddHours(1), suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal([(T, (DateTime?)T.AddMinutes(20))]);
     }
 
     /// <summary>
@@ -963,12 +989,9 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
 
     /// <summary>
     /// A suspended status arrives late, sent at the same time as a Manual status that a later switch ended. Only a
-    /// suspension opened by a status sent with it covers a suspend, so it opens a suspension at its time.
+    /// suspension opened by a status sent with it covers a suspend, so it opens a suspension at its time. The mode
+    /// status after it does not say whether the pump is suspended, so it does not end it.
     /// </summary>
-    /// <remarks>
-    /// Whether the status after it ends that suspension depends on which of the two statuses dated alike is that
-    /// status's prior (the lowest id), so only the start is pinned.
-    /// </remarks>
     [Fact]
     public async Task ALateSuspend_SentWithAModeStatus_OpensItsSuspension()
     {
@@ -978,7 +1001,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
 
         await FoldAsync(T.AddMinutes(40), Suspension("suspend-late", T, suspended: true));
 
-        (await SpansAsync(PumpModeState.Suspended)).Select(s => s.Start).Should().Equal([T]);
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)null));
     }
 
     /// <summary>
@@ -1074,7 +1097,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             await FoldAsync(T.AddHours(31), Mode("switch-1", T.AddHours(1), PumpModeState.Manual));
         }
 
-        _spanCalls.Count(c => c.Name == nameof(IStateSpanService.GetStateSpansKeyedOrEndingAsync)).Should().Be(1);
+        _spanCalls.Count(c => c.Name == nameof(IStateSpanService.GetStateSpansKeyedOrEndingPastClampAsync)).Should().Be(1);
         (await ModeSpansAsync()).Should().BeEquivalentTo(before);
     }
 
@@ -1947,6 +1970,33 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
     }
 
     /// <summary>
+    /// A resume that arrives late after a status whose span a person deleted writes no suspension for it, but still
+    /// covers the stored suspended status after it: neither that one nor the deleted one adds a suspension.
+    /// </summary>
+    [Fact]
+    public async Task ALateResumeAfterAStatusWhoseSpanWasDeleted_StillCoversTheSuspendedStatusAfterIt()
+    {
+        DeviceStatus Sent(string id, int sentAt, bool suspended, int clock) =>
+            Suspension(id, T.AddMinutes(sentAt), suspended, clock: T.AddMinutes(clock));
+        await FoldAsync(T.AddMinutes(120), Sent("deleted", 10, true, 40));
+        await _context.StateSpans.ExecuteUpdateAsync(u => u
+            .SetProperty(s => s.DeletedAt, T.AddMinutes(121))
+            .SetProperty(s => EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty), true));
+        _context.ChangeTracker.Clear();
+        await FoldAsync(T.AddMinutes(122), Sent("b", 101, false, 100));
+        await FoldAsync(T.AddMinutes(124), Sent("c", 0, false, 0));
+        await FoldAsync(T.AddMinutes(126), Sent("d", 91, true, 120));
+        await FoldAsync(T.AddMinutes(127), Sent("d", 91, true, 120), Sent("e", 0, false, 30));
+        await FoldAsync(T.AddMinutes(129), Sent("f", 30, true, 30));
+        var before = await SpansAsync(PumpModeState.Suspended);
+        before.Should().Equal([(T.AddMinutes(120), (DateTime?)T.AddMinutes(122))]);
+
+        await FoldAsync(T.AddMinutes(130), Sent("g", 30, false, 60), Sent("h", 20, false, 20));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(before);
+    }
+
+    /// <summary>
     /// A backfill that ended where a stored suspension starts. A later late resume cuts it, as it cuts one a resume
     /// ended, but an end a person set a minute before that suspension stays.
     /// </summary>
@@ -2578,37 +2628,348 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
             Suspension("suspend", T.AddMinutes(10), suspended: true),
             Suspension("still", T.AddMinutes(20), suspended: true));
 
-        _spanCalls.Where(c => c.Name == nameof(IStateSpanService.GetStateSpansKeyedOrEndingAsync))
+        _spanCalls.Where(c => c.Name == nameof(IStateSpanService.GetStateSpansKeyedOrEndingPastClampAsync))
             .Select(c => c.Args![3]).Should().ContainSingle()
             .Which.Should().BeEquivalentTo(new[] { T.AddMinutes(10) });
     }
 
     /// <summary>
     /// A status whose pump clock jumped opens a suspension past a resume sent after it, and the next stored status
-    /// repeats the suspension, so nothing ends it. This is the result today, not the one the records give.
+    /// repeats the suspension, so no resume ends it. Once the next live status says delivering, the span ends where the
+    /// stored statuses sent since its own first say delivering, which is its start, found in one read.
     /// </summary>
     [Fact]
-    public async Task AStatusWhosePumpClockJumped_PastAResumeSentAfterIt_LeavesASuspensionOpen()
+    public async Task AStatusWhosePumpClockJumped_PastAResumeSentAfterIt_EndsWhereTheStoredStatusesSayDelivering()
     {
-        DeviceStatus At(string id, int sent, bool suspended, int? clock = null) =>
-            Suspension(id, T.AddMinutes(sent), suspended, T.AddMinutes(clock ?? sent));
+        await LeaveASuspensionOpenAsync();
+        PairReads.Should().Be(0);
 
-        await FoldAsync(T.AddMinutes(120), At("a", 80, true), At("b", 100, false), At("c", 30, true));
-        await FoldAsync(T.AddMinutes(121), At("d", 101, false), At("e", 20, true, clock: 40));
-        await FoldAsync(T.AddMinutes(122), At("f", 51, false), At("g", 81, false));
-        await FoldAsync(T.AddMinutes(123), At("h", 61, true, clock: 71));
+        await FoldAsync(T.AddMinutes(130), Sent("live", 130, suspended: false));
+        PairReads.Should().Be(1);
+        await FoldAsync(T.AddMinutes(7000), Sent("next", 7000, suspended: true));
+        await FoldAsync(T.AddMinutes(7030), Sent("next-resume", 7030, suspended: false));
 
-        (await SpansAsync(PumpModeState.Suspended)).Should().BeEquivalentTo(
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
         [
-            (T.AddMinutes(30), (DateTime?)T.AddMinutes(51)), (T.AddMinutes(80), (DateTime?)T.AddMinutes(81)),
-            (T.AddMinutes(100), (DateTime?)T.AddMinutes(101)), (T.AddMinutes(101), (DateTime?)null),
+            .. EndedBeforeTheOpenOne,
+            (T.AddMinutes(101), (DateTime?)T.AddMinutes(101)), (T.AddMinutes(7000), (DateTime?)T.AddMinutes(7030)),
         ]);
+        PairReads.Should().Be(1, "only a suspension about to end is worth a read");
     }
+
+    private int PairReads => _pumpCalls.Count(c => c.Name == nameof(IPumpSnapshotRepository.GetPageAfterAsync));
+
+    /// <summary>
+    /// The status that opens the suspension arrives after statuses sent later that say delivering. Those end it, not the
+    /// status that arrives with it or after it, and the span belongs to a status of the upload that ended it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeliveringStatusesStoredBeforeALateSuspend_EndIt_HoweverTheLastOnesAreSplit(bool oneBatch)
+    {
+        await StoreTheJumpsAsync();
+        foreach (var minute in new[] { 130, 140, 150 })
+            await FoldAsync(T.AddMinutes(minute), Sent($"live-{minute}", minute, suspended: false));
+        var late = Sent("h", 61, true, clock: 71);
+        var newest = Sent("newest", 605, suspended: false);
+
+        V4Models.DecompositionResult result;
+        if (oneBatch)
+        {
+            result = await FoldAsync(T.AddMinutes(605), late, newest);
+        }
+        else
+        {
+            await FoldAsync(T.AddMinutes(600), late);
+            result = await FoldAsync(T.AddMinutes(605), newest);
+        }
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [.. EndedBeforeTheOpenOne, (T.AddMinutes(101), (DateTime?)T.AddMinutes(101))]);
+        var decomposition = result.Should().BeOfType<DeviceStatusDecomposition>().Subject;
+        var stored = decomposition.StoredRecords.OfType<V4Models.PumpSnapshot>().Select(p => p.CorrelationId ?? Guid.Empty);
+        decomposition.SpanOwners.Values.Should().NotBeEmpty().And.BeSubsetOf(stored);
+    }
+
+    [Fact]
+    public async Task ALateSuspendSentWithADeliveringStatus_EndsAtTheNextDeliveringStatus()
+    {
+        await LeaveALateSuspendOpenAsync();
+
+        await FoldAsync(T.AddMinutes(70), Sent("live", 70, suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)T.AddMinutes(70)));
+    }
+
+    /// <summary>A backlog in one upload ends the suspension where the same statuses one by one do.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeliveringStatuses_EndTheOpenSuspensionAtTheFirstOfThem(bool oneBatch)
+    {
+        await LeaveALateSuspendOpenAsync();
+        DeviceStatus[] statuses =
+            [Sent("one", 70, suspended: false), Sent("two", 80, suspended: false), Sent("three", 600, suspended: false)];
+
+        if (oneBatch)
+        {
+            await FoldAsync(T.AddMinutes(600), statuses);
+        }
+        else
+        {
+            foreach (var status in statuses)
+                await FoldAsync(DateTime.UnixEpoch.AddMilliseconds(status.Mills), status);
+        }
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            (T, (DateTime?)T.AddMinutes(70)));
+        WritesNoSpan(await FoldAsync(T.AddMinutes(601), statuses));
+    }
+
+    /// <summary>
+    /// The pump clock goes back between the first delivering status and the second. The first still ends the suspension,
+    /// since the pump did not say delivering before it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeliveringStatusesWhosePumpClockGoesBack_EndTheOpenSuspensionAtTheFirstOfThem(bool oneBatch)
+    {
+        await LeaveALateSuspendOpenAsync();
+        DeviceStatus[] statuses =
+        [
+            Sent("one", 70, suspended: false), Sent("two", 80, suspended: false, clock: 10),
+            Sent("three", 90, suspended: false, clock: 20),
+        ];
+
+        if (oneBatch)
+        {
+            await FoldAsync(T.AddMinutes(90), statuses);
+        }
+        else
+        {
+            foreach (var status in statuses)
+                await FoldAsync(DateTime.UnixEpoch.AddMilliseconds(status.Mills), status);
+        }
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)T.AddMinutes(70)));
+    }
+
+    /// <summary>
+    /// The first delivering status has a pump clock ahead, and the clock then goes behind. In one upload the first gives an
+    /// end after the second was sent, so the second ends the suspension, but not before it was sent. Alone, the first ends it on arrival.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 75)]
+    [InlineData(false, 70)]
+    public async Task DeliveringStatusesWhosePumpClockGoesFromAheadToBehind_EndNoSuspensionBeforeOneWasSent(bool oneBatch, int end)
+    {
+        await LeaveALateSuspendOpenAsync();
+        DeviceStatus[] statuses =
+        [
+            Sent("one", 70, suspended: false, clock: 77), Sent("two", 75, suspended: false, clock: 15),
+            Sent("three", 80, suspended: false),
+        ];
+
+        if (oneBatch)
+        {
+            await FoldAsync(T.AddMinutes(80), statuses);
+        }
+        else
+        {
+            foreach (var status in statuses)
+                await FoldAsync(DateTime.UnixEpoch.AddMilliseconds(status.Mills), status);
+        }
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)T.AddMinutes(end)));
+    }
+
+    /// <summary>
+    /// A status at 70 does not say whether the pump is suspended. The delivering ones on either side of it are in a row
+    /// without it, as one sent with it is.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 80)]
+    [InlineData(true, 70)]
+    public async Task AStoredStatusThatDoesNotSay_IsPassedOver(bool besideADeliveringOne, int end)
+    {
+        await LeaveALateSuspendOpenAsync();
+        if (besideADeliveringOne)
+        {
+            _clock.AdjustTime(new DateTimeOffset(T.AddMinutes(70)));
+            await _pumps.BulkUpsertAsync(
+            [
+                new V4Models.PumpSnapshot
+                {
+                    LegacyId = "delivering",
+                    Timestamp = T.AddMinutes(70),
+                    Device = "openaps://test",
+                    Suspended = false,
+                    Clock = Iso(T.AddMinutes(70)),
+                },
+            ], WriteOrigin.Live);
+        }
+
+        await FoldAsync(T.AddMinutes(70), Sent("unset", 70, suspended: null));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)null));
+
+        await FoldAsync(T.AddMinutes(80), Sent("two", 80, suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)T.AddMinutes(end)));
+    }
+
+    /// <summary>
+    /// The replaced row started an hour late, by a misdated pump clock, and ended at 90. Moved with its start, that end is
+    /// 30, sooner than the 70 the delivering statuses give. Not moved, it is later than theirs.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 30)]
+    [InlineData(false, 70)]
+    public async Task ADeliveringStatusFoldedAgain_KeepsTheSoonerEndOfTheReplacedRow_MovedAsItsStartMoved(bool moved, int end)
+    {
+        await LeaveALateSuspendOpenAsync();
+        await FoldAsync(T.AddMinutes(70), Sent("one", 70, suspended: false));
+        await _context.StateSpans.ExecuteUpdateAsync(u => u
+            .SetProperty(s => s.StartTimestamp, T.AddMinutes(60))
+            .SetProperty(s => s.EndTimestamp, T.AddMinutes(90))
+            .SetProperty(s => s.DeletedAt, T.AddMinutes(100)));
+        _context.ChangeTracker.Clear();
+        _clock.AdjustTime(new DateTimeOffset(T.AddMinutes(101)));
+        var opening = await _context.PumpSnapshots.AsNoTracking()
+            .Where(p => p.Suspended == true || p.Timestamp == T.AddMinutes(61)).Select(p => p.Id).ToListAsync();
+        var delivering = await _context.PumpSnapshots.AsNoTracking()
+            .Where(p => p.Timestamp == T.AddMinutes(70)).Select(p => p.Id).ToListAsync();
+
+        await _decomposer.ReplayPumpModesAsync(opening, WriteOrigin.Live, moved);
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)null));
+        await _decomposer.ReplayPumpModesAsync(delivering, WriteOrigin.Live, moved);
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)T.AddMinutes(end)));
+    }
+
+    public enum NotDeliveringTwice
+    {
+        /// <summary>The newest status does not say whether the pump is suspended.</summary>
+        NewestUnset,
+
+        /// <summary>The status has no pump.</summary>
+        NoPump,
+
+        /// <summary>The status arrives last, but its source sent another after it.</summary>
+        NotTheNewest,
+
+        /// <summary>The source dated the status a day ahead of its arrival, so its time gives no order.</summary>
+        SentADayAhead,
+    }
+
+    [Theory]
+    [InlineData(NotDeliveringTwice.NewestUnset)]
+    [InlineData(NotDeliveringTwice.NoPump)]
+    [InlineData(NotDeliveringTwice.NotTheNewest)]
+    [InlineData(NotDeliveringTwice.SentADayAhead)]
+    public async Task AnOpenSuspension_WithoutTwoStatusesInARowThatSayDelivering_StaysOpen(NotDeliveringTwice statuses)
+    {
+        await LeaveASuspensionOpenAsync();
+
+        switch (statuses)
+        {
+            case NotDeliveringTwice.NewestUnset:
+                await FoldAsync(T.AddMinutes(130), Sent("unset", 130, suspended: null));
+                break;
+            case NotDeliveringTwice.NoPump:
+                await FoldAsync(T.AddMinutes(130), new DeviceStatus
+                {
+                    Id = "no-pump",
+                    Mills = new DateTimeOffset(T.AddMinutes(130)).ToUnixTimeMilliseconds(),
+                    Device = "openaps://test",
+                });
+                break;
+            case NotDeliveringTwice.NotTheNewest:
+                await FoldAsync(T.AddMinutes(131), Sent("late", 90, suspended: false));
+                break;
+            case NotDeliveringTwice.SentADayAhead:
+                await FoldAsync(T.AddMinutes(130), Sent("ahead", 1570, suspended: false));
+                break;
+        }
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [.. EndedBeforeTheOpenOne, (T.AddMinutes(101), (DateTime?)null)]);
+    }
+
+    /// <summary>The stored statuses contradict the open suspension, and one that does not say changes nothing in that.</summary>
+    [Theory]
+    [InlineData(130)]
+    [InlineData(140)]
+    public async Task ADeliveringStatusSentWithOrAfterOneThatDoesNotSay_EndsTheOpenSuspension(int delivering)
+    {
+        await LeaveASuspensionOpenAsync();
+
+        await FoldAsync(T.AddMinutes(130), Sent("unset", 130, suspended: null));
+        await FoldAsync(T.AddMinutes(delivering), Sent("live", delivering, suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [.. EndedBeforeTheOpenOne, (T.AddMinutes(101), (DateTime?)T.AddMinutes(101))]);
+    }
+
+    [Theory]
+    [InlineData(PumpSuspensionSpanKeys.DeviceEventPrefix + "suspend")]
+    [InlineData("set-by-a-person")]
+    [InlineData(null)]
+    public async Task ASuspensionNoStatusOpened_StaysOpen_WhenStatusesSayDelivering(string? key)
+    {
+        await FoldAsync(T.AddMinutes(-5), Sent("before", -5, suspended: false));
+        // Null: a loop-mode span a status opened, whose state a person changed to Suspended.
+        key ??= PumpModeSpanKeys.Prefix + (await _pumps.GetAsync(null, null, null, null)).Single().Id;
+        await StoreSpanAsync(T, key, PumpModeState.Suspended, T);
+
+        await FoldAsync(T.AddMinutes(10), Sent("one", 10, suspended: false));
+        await FoldAsync(T.AddMinutes(20), Sent("two", 20, suspended: false));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)null));
+    }
+
+    private static readonly (DateTime Start, DateTime? End)[] EndedBeforeTheOpenOne =
+    [
+        (T.AddMinutes(30), T.AddMinutes(51)), (T.AddMinutes(80), T.AddMinutes(81)), (T.AddMinutes(100), T.AddMinutes(101)),
+    ];
+
+    /// <summary>Leaves <see cref="EndedBeforeTheOpenOne"/> and a suspension open from minute 101, by a pump clock that jumped.</summary>
+    private async Task LeaveASuspensionOpenAsync()
+    {
+        await StoreTheJumpsAsync();
+        await FoldAsync(T.AddMinutes(123), Sent("h", 61, true, clock: 71));
+
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal(
+            [.. EndedBeforeTheOpenOne, (T.AddMinutes(101), (DateTime?)null)]);
+    }
+
+    /// <summary>The statuses <see cref="LeaveASuspensionOpenAsync"/> stores before the one that opens the suspension.</summary>
+    private async Task StoreTheJumpsAsync()
+    {
+        await FoldAsync(T.AddMinutes(120), Sent("a", 80, true), Sent("b", 100, false), Sent("c", 30, true));
+        await FoldAsync(T.AddMinutes(121), Sent("d", 101, false), Sent("e", 20, true, clock: 40));
+        await FoldAsync(T.AddMinutes(122), Sent("f", 51, false), Sent("g", 81, false));
+    }
+
+    /// <summary>Leaves a suspension open from <see cref="T"/>, by a late suspend sent with a delivering status.</summary>
+    private async Task LeaveALateSuspendOpenAsync()
+    {
+        await FoldAsync(T, Sent("first", 0, suspended: false));
+        // The status with the lower id is the prior of the next one, and ids are ordered by the millisecond.
+        await Task.Delay(5);
+        await FoldAsync(T.AddMinutes(62), Sent("behind", 61, suspended: false, clock: 60), Sent("late", 0, suspended: true));
+        (await SpansAsync(PumpModeState.Suspended)).Should().Equal((T, (DateTime?)null));
+    }
+
+    /// <summary>A status sent at minute <paramref name="sent"/>, whose pump reads <paramref name="clock"/> when one is given.</summary>
+    private static DeviceStatus Sent(string id, int sent, bool? suspended, int? clock = null) =>
+        Suspension(id, T.AddMinutes(sent), suspended, T.AddMinutes(clock ?? sent));
 
     private static string Iso(DateTime at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
 
     /// <summary>A status sent at <paramref name="sentAt"/>, whose pump reads <paramref name="clock"/> when one is given.</summary>
-    private static DeviceStatus Suspension(string id, DateTime sentAt, bool suspended, DateTime? clock = null) => new()
+    private static DeviceStatus Suspension(string id, DateTime sentAt, bool? suspended, DateTime? clock = null) => new()
     {
         Id = id,
         Mills = new DateTimeOffset(sentAt).ToUnixTimeMilliseconds(),
@@ -2733,7 +3094,7 @@ public class DeviceStatusDecomposerPumpModeClockTests : IDisposable
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             var result = base.Invoke(targetMethod, args);
-            return targetMethod!.Name == nameof(IStateSpanService.GetStateSpansAroundAsync)
+            return targetMethod!.Name == nameof(IStateSpanService.GetStateSpansAroundPastClampAsync)
                 && args![0] is StateSpanCategory.PumpMode
                     ? RecordAsync((Task<IReadOnlyList<StateSpan>>)result!, (int)args[4]!)
                     : result;
