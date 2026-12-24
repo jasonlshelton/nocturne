@@ -16,7 +16,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="Calibration"/>
 /// <seealso cref="IBGCheckRepository"/>
 /// <seealso cref="IV4Repository{T}"/>
-public interface ICalibrationRepository : ILegacyKeyedRepository<Calibration>
+public interface ICalibrationRepository : ILegacyKeyedRepository<Calibration>, IMovableRecordRepository<Calibration>
 {
     /// <summary>Retrieve a page of <see cref="Calibration"/> records filtered by time range, device, and source.</summary>
     /// <param name="from">Inclusive start of the time window, or <c>null</c> for no lower bound.</param>
@@ -69,4 +69,8 @@ public interface ICalibrationRepository : ILegacyKeyedRepository<Calibration>
     /// <param name="to">Inclusive end, or <c>null</c> for no upper bound.</param>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteByTimeRangeAsync(DateTime? from, DateTime? to, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>Soft-deletes every <see cref="Calibration"/> record whose time is one of <paramref name="instants"/>, at least one.</summary>
+    /// <returns>Number of records deleted.</returns>
+    Task<int> DeleteAtInstantsAsync(IReadOnlyCollection<DateTime> instants, WriteOrigin origin, CancellationToken ct = default);
 }

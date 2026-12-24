@@ -57,6 +57,20 @@ public interface IBulkUpsertRepository<TRecord>
     /// <inheritdoc cref="BulkUpsertAsync" path="/returns"/>
     Task<BulkWrite<TRecord>> BulkUpsertReplacingAsync(
         IEnumerable<TRecord> records, IReadOnlyList<ReplacedRecords> replaced, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// The ones of <paramref name="records"/> whose upsert the caller's 24 hour history clamp refuses: each would move a
+    /// stored row the clamp hides into the window. None for a caller it does not limit.
+    /// </summary>
+    /// <remarks>
+    /// For a caller that writes one upload to more than one table, so the refusal is known before the first write.
+    /// The upsert refuses such a record whether or not it was asked.
+    /// </remarks>
+    /// <param name="records">The records about to be written.</param>
+    /// <param name="replaced">The rows <see cref="BulkUpsertReplacingAsync"/> deletes first, which refuse nothing.</param>
+    /// <param name="ct">Cancellation token.</param>
+    Task<IEnumerable<TRecord>> FindRefusedMovesAsync(
+        IReadOnlyCollection<TRecord> records, IReadOnlyList<ReplacedRecords> replaced, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -267,7 +281,8 @@ public interface ILegacyKeyedRepository<TRecord>
     /// The ids among <paramref name="ids"/> that name a stored record with no legacy id, live or
     /// deleted, by <see cref="MongoObjectId.TryGetOwnIdRange"/>: the read-only half of
     /// <see cref="AdoptOwnIdsAsync"/>, which may then give each record that id. An id a live record
-    /// already carries as its legacy id is left out, as <see cref="AdoptOwnIdsAsync"/> leaves it.
+    /// already carries as its legacy id is left out, as <see cref="AdoptOwnIdsAsync"/> leaves it. A record is
+    /// answered once for each of its names among <paramref name="ids"/>.
     /// </summary>
     /// <param name="skippedSource">The source whose rows that keep nothing were never sent, as in <see cref="GetLegacyIdsWriteBackMaySendAsync"/>.</param>
     Task<IEnumerable<UnkeyedOwnId>> FindUnkeyedOwnIdsAsync(

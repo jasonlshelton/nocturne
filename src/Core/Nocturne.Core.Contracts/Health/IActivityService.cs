@@ -1,6 +1,7 @@
 using Nocturne.Core.Models;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 
 namespace Nocturne.Core.Contracts.Health;
 
@@ -31,6 +32,14 @@ public interface IActivityService
         DateTime? to = null,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// <see cref="GetActivitiesAsync"/> with the oldest record first. The sources page newest first, so
+    /// this reads the whole window.
+    /// </summary>
+    /// <exception cref="InputRefusedException">The window holds more records than one read may load.</exception>
+    Task<IEnumerable<Activity>> GetOldestActivitiesAsync(
+        string? find, int count, int skip, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns the latest activity timestamp written by <paramref name="source"/> across the
@@ -70,7 +79,7 @@ public interface IActivityService
     /// <param name="activities"><see cref="Activity"/> records to create.</param>
     /// <param name="origin">Whether the write is a live event or a historical import.</param>
     /// <returns>Created <see cref="Activity"/> records with assigned IDs.</returns>
-    Task<IEnumerable<Activity>> CreateActivitiesAsync(
+    Task<BulkWrite<Activity>> CreateActivitiesAsync(
         IEnumerable<Activity> activities,
         WriteOrigin origin,
         CancellationToken cancellationToken = default

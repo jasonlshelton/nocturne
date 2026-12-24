@@ -20,7 +20,7 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="IV4Repository{T}"/>
 public interface ISensorGlucoseRepository
     : ILegacyKeyedRepository<SensorGlucose>, IDeviceAttributedRepository<SensorGlucose>,
-      ISyncKeyedRepository<SensorGlucose>
+      ISyncKeyedRepository<SensorGlucose>, IMovableRecordRepository<SensorGlucose>
 {
     /// <summary>
     /// Retrieve a page of <see cref="SensorGlucose"/> records filtered by time range, device, source, and origin.
@@ -86,6 +86,9 @@ public interface ISensorGlucoseRepository
     /// streams: every source, the canonical stream.
     /// </summary>
     Task<int> CountTrustedAsync(DateTime? from, DateTime? to, CancellationToken ct = default);
+
+    /// <summary>When each reading <see cref="CountTrustedAsync"/> counts was taken, in no order.</summary>
+    Task<IReadOnlyList<DateTime>> GetTrustedTimesAsync(DateTime from, DateTime to, CancellationToken ct = default);
 
     Task<int> IV4Repository<SensorGlucose>.CountAsync(
         DateTime? from, DateTime? to, string? device, string? source, CancellationToken ct)
@@ -276,6 +279,10 @@ public interface ISensorGlucoseRepository
     /// <param name="to">Inclusive end, or <c>null</c> for no upper bound.</param>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteByTimeRangeAsync(DateTime? from, DateTime? to, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>Soft-deletes every <see cref="SensorGlucose"/> record whose time is one of <paramref name="instants"/>, at least one.</summary>
+    /// <returns>Number of records deleted.</returns>
+    Task<int> DeleteAtInstantsAsync(IReadOnlyCollection<DateTime> instants, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
     /// Every live reading attributed to <paramref name="patientDeviceId"/> in [<paramref name="from"/>,

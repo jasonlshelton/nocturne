@@ -13,6 +13,24 @@ namespace Nocturne.API.Tests.Services.Treatments;
 
 public class LegacyTreatmentTablesTests
 {
+    [Theory]
+    [InlineData("meal", "meal", "phone", false)]
+    [InlineData(null, null, "phone", true)]
+    [InlineData("meal", "carbs", "phone", true)]
+    [InlineData("meal", "meal", "pump-connector", true)]
+    public void AMeal_JoinsRecords_UnlessBothHalvesAreOfOneUpload(string? bolusId, string? carbsId, string source, bool joins)
+    {
+        var group = Guid.CreateVersion7();
+        var at = new DateTime(2026, 9, 30, 10, 0, 0, DateTimeKind.Utc);
+
+        LegacyTreatmentTables.AssembleWritten(
+            [
+                new Bolus { Id = Guid.CreateVersion7(), LegacyId = bolusId, Timestamp = at, Insulin = 2, CorrelationId = group, DataSource = source },
+                new CarbIntake { Id = Guid.CreateVersion7(), LegacyId = carbsId, Timestamp = at, Carbs = 24, CorrelationId = group, DataSource = "phone" },
+            ])
+            .Should().ContainSingle().Which.JoinsRecords.Should().Be(joins);
+    }
+
     [Fact]
     public void ByServedPrecedence_HoldsEveryKeyedTableOnce()
     {
@@ -37,6 +55,41 @@ public class LegacyTreatmentTablesTests
         LegacyTreatmentTables.ByCorrelationPrecedence.Select(table => table.Model).Should().Equal(
             typeof(Bolus), typeof(CarbIntake), typeof(BGCheck), typeof(Note), typeof(BolusCalculation),
             typeof(DeviceEvent), typeof(TempBasal), typeof(ProfileActivation));
+    }
+
+    [Fact]
+    public void ACalculationIsMadeForTheDoseOfItsOwnUploadElseForTheMainOne()
+    {
+        var correlation = Guid.CreateVersion7();
+        Bolus main = new() { Id = Guid.CreateVersion7(), CorrelationId = correlation, LegacyId = "main", Insulin = 5 };
+        Bolus extra = new() { Id = Guid.CreateVersion7(), CorrelationId = correlation, LegacyId = "extra", Insulin = 1 };
+        CarbIntake carbs = new() { Id = Guid.CreateVersion7(), CorrelationId = correlation, LegacyId = "carbs", Carbs = 40 };
+        Bolus other = new() { Id = Guid.CreateVersion7(), CorrelationId = Guid.CreateVersion7(), LegacyId = "other", Insulin = 9 };
+        IV4Record[] doses = [carbs, extra, main, other];
+
+        BolusCalculation Of(string? legacyId) => new() { CorrelationId = correlation, LegacyId = legacyId };
+
+        LegacyTreatmentTables.DoseOf(Of("extra"), doses).Should().BeSameAs(extra);
+        LegacyTreatmentTables.DoseOf(Of("carbs"), doses).Should().BeSameAs(carbs);
+        LegacyTreatmentTables.DoseOf(Of("other"), doses).Should().BeSameAs(main);
+        LegacyTreatmentTables.DoseOf(Of(null), [carbs]).Should().BeSameAs(carbs);
+        LegacyTreatmentTables.DoseOf(new BolusCalculation(), doses).Should().BeNull();
+    }
+
+    [Fact]
+    public void ADoseOfSeveralCalculationsIsServedOnceWithTheFirst()
+    {
+        var correlation = Guid.CreateVersion7();
+        var bolus = new Bolus { Id = Guid.CreateVersion7(), CorrelationId = correlation, Insulin = 2 };
+        BolusCalculation[] calculations =
+        [
+            new() { Id = new Guid(1, 0, 0, new byte[8]), CorrelationId = correlation, CarbRatio = 8, CarbInput = 20 },
+            new() { Id = new Guid(2, 0, 0, new byte[8]), CorrelationId = correlation, CarbRatio = 9, CarbInput = 20 },
+        ];
+
+        var served = LegacyTreatmentTables.AssembleWritten([calculations[1], bolus, calculations[0]]).Should().ContainSingle().Subject;
+
+        (served.RecordId, served.CR, served.Carbs).Should().Be((bolus.Id, 8d, (double?)null));
     }
 
     [Fact]

@@ -188,7 +188,7 @@ public class RecordDatasetTests
                 new TenantClockResolver(Therapy.Object, new CategoryReadContext(), new ShareClockDouble(Therapy.Object), NullLogger<TenantClockResolver>.Instance),
                 TargetRangeResolvers.Over(Profiles.Object, TargetRanges.Object),
                 new InsulinDeliveryReader(Boluses.Object, Carbs.Object, Temps.Object, Injections.Object, MockStateSpans.Empty().Object,
-                    MockBasalSegments.None().Object, statistics, new CategoryReadContext(), time),
+                    Mock.Of<IPumpSnapshotRepository>(), MockBasalSegments.None().Object, statistics, new CategoryReadContext(), time),
                 NullLogger<RangeAnalyticsReader>.Instance);
         }
 
@@ -590,6 +590,7 @@ public class RecordDatasetTests
         var facts = result.Panels.SelectMany(p => p.Facts.Select(f => (p.Id, f))).ToList();
         facts.Should().NotBeEmpty();
         facts.Should().OnlyContain(x => x.f.About != null && x.f.About.Count > 0);
+        ReportFactTests.ShouldCarryTheirNumbers(facts.Select(x => x.f));
 
         var loop = new Harness();
         var aggregate = new LoopAnalysisAggregate { P10 = 80, P25 = 100, P50 = 130, P75 = 160, P90 = 200, N = 12 };
@@ -636,6 +637,7 @@ public class RecordDatasetTests
             """), loopContext, CancellationToken.None);
 
         loopResult.Panels.Should().OnlyContain(p => p.Status == ReportPanelStatus.Ok);
+        ReportFactTests.ShouldCarryTheirNumbers(loopResult.Panels.SelectMany(p => p.Facts));
         foreach (var panel in loopResult.Panels)
             panel.Facts.Should().NotBeEmpty($"{panel.Id} has data").And.OnlyContain(f => f.About != null && f.About.Count > 0, panel.Id);
 
@@ -660,6 +662,7 @@ public class RecordDatasetTests
             """), context, CancellationToken.None);
 
         result.Panels.Should().OnlyContain(p => p.Facts.Count > 0 && p.Facts.Count <= ReportFacts.Max);
+        ReportFactTests.ShouldCarryTheirNumbers(result.Panels.SelectMany(p => p.Facts));
         result.Panels.Should().OnlyContain(p => !string.IsNullOrEmpty(p.Sentence) && !p.Sentence!.Contains('\n'));
         result.Panels.Should().OnlyContain(p => !string.IsNullOrEmpty(p.Context));
         var stats = result.Panels[0];
@@ -668,6 +671,11 @@ public class RecordDatasetTests
         stats.Facts[0].Note.Should().Be("70-180 mg/dL");
         stats.Context.Should().Be("2026-10-15 12:00 to 2026-10-29 12:00 UTC. 4032 readings.");
         result.Panels[2].Facts.Select(f => f.Label).Should().Equal("Very low", "Low", "In range", "High", "Very high");
+        var compared = result.Panels[4];
+        compared.Periods.Should().HaveCount(2, "the time between two periods is in neither");
+        (compared.Periods!.Min(p => p.From), compared.Periods!.Max(p => p.To)).Should().Be((compared.Window.From, compared.Window.To));
+        compared.Periods!.Should().OnlyContain(p => p.To - p.From < compared.Window.To - compared.Window.From);
+        result.Panels[0].Periods.Should().BeNull();
         result.Panels[4].Facts[0].Should().Match<ReportFact>(f => f.Label == "In range" && f.Value.Contains(" to ") && f.Unit == "%");
     }
 
@@ -840,7 +848,7 @@ public class RecordDatasetTests
         panel.Fields.Select(f => f.Name).Should().NotContain(DailySummaryDataset.TreatmentFields);
         panel.Rows.Select(r => r["date"]).Should().Equal("2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29");
         panel.Summary.Should().StartWith("Daily summary over local days 2026-10-26 to 2026-10-29.")
-            .And.EndWith("Fields omitted: totalInsulin, totalBolus, totalBasal, basalEstimated, totalCarbs (scope not granted).");
+            .And.EndWith("Fields omitted: totalInsulin, totalBolus, totalBasal, basalEstimated, basalScheduleMissingHours, totalCarbs (scope not granted).");
         readLog.Datasets.Should().Equal("glucose");
     }
 
@@ -995,7 +1003,7 @@ public class RecordDatasetTests
 
         harness.Profiles.Invocations
             .Where(i => i.Method.Name == nameof(IActiveProfileResolver.GetPermanentActiveAtAsync))
-            .Select(i => (long)i.Arguments[0])
+            .Select(i => Assert.IsType<long>(i.Arguments[0]))
             .Should().Equal(end.ToUnixTimeMilliseconds());
     }
 
@@ -1157,6 +1165,52 @@ public class RecordDatasetTests
         row["basalEstimated"].Should().Be(false);
         harness.BasalScheduleReads.Should().Be(0);
         readLog.Datasets.Should().NotContain("profiles");
+    }
+
+    /// <summary>One temp basal of an hour on 28 October, with no basal schedule in force at any time.</summary>
+    private static Harness PumpWithNoSchedule()
+    {
+        var harness = new Harness();
+        harness.Temps.Setup(t => t.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TempBasal
+            {
+                StartTimestamp = new DateTime(2026, 10, 28, 10, 0, 0, DateTimeKind.Utc),
+                EndTimestamp = new DateTime(2026, 10, 28, 11, 0, 0, DateTimeKind.Utc),
+                Rate = 2,
+            }]);
+        return harness;
+    }
+
+    [Fact]
+    public async Task Statistics_say_how_long_the_insulin_figures_leave_out()
+    {
+        var (runner, context, _) = PumpWithNoSchedule().Arrange(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead);
+
+        var panel = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "from": "2026-10-28T00:00:00Z", "to": "2026-10-29T00:00:00Z" }, "panels": [
+              { "dataset": { "name": "glucose_statistics" }, "kind": "stat_tiles", "bindings": { "columns": ["tdd", "basalScheduleMissingHours"] } } ] }
+            """), context, CancellationToken.None)).Panels.Single();
+
+        panel.Rows.Single()["tdd"].Should().Be(2.0);
+        panel.Rows.Single()["basalScheduleMissingHours"].Should().Be(13.0, "a loop's time before its first record is not known to be a pump's");
+        panel.Summary.Should().Contain("Basal schedule missing for 13 h.");
+    }
+
+    [Fact]
+    public async Task Daily_summary_says_how_long_each_days_insulin_leaves_out()
+    {
+        var (runner, context, _) = PumpWithNoSchedule().Arrange(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead);
+
+        var panel = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "from": "2026-10-27T00:00:00Z", "to": "2026-10-29T00:00:00Z" }, "panels": [
+              { "dataset": { "name": "daily_summary" }, "kind": "table", "bindings": { "columns": ["date", "basalScheduleMissingHours"] } } ] }
+            """), context, CancellationToken.None)).Panels.Single();
+
+        var rows = panel.Rows.ToDictionary(r => (string)r["date"]!, r => r["basalScheduleMissingHours"]);
+        rows["2026-10-27"].Should().Be(0.0);
+        rows["2026-10-28"].Should().Be(13.0);
+        panel.Summary.Should().Contain("Basal schedule missing for 13 h over 1 day.");
     }
 
     [Fact]

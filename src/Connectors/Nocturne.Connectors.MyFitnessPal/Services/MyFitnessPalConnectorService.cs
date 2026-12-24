@@ -171,7 +171,7 @@ public class MyFitnessPalConnectorService
                 await SetResumeStampAsync(MyFitnessPalConstants.FullWalkStamp, Clock.GetUtcNow().UtcDateTime, cancellationToken);
         }
 
-        if (!read.CutShort || !result.Success)
+        if (read.WalkedEntireDiary || !result.Success)
             return result;
 
         if (stored is null)
@@ -353,7 +353,7 @@ public class MyFitnessPalConnectorService
 
             // Running out of pages is the one outcome that proves the read saw the whole diary.
             if (connection.FoodDiaryEntryPaging?.HasPreviousPage != true)
-                return new DiaryRead(entries, undated, ids, WalkedEntireDiary: true, windowCovered);
+                return new DiaryRead(entries, undated, ids, WalkedEntireDiary: true, windowCovered, oldestChange);
 
             // Pages run newest first, but their order tracks modification rather than diary date,
             // so a block of recently edited old entries can sit ahead of the window. Read a few
@@ -373,13 +373,13 @@ public class MyFitnessPalConnectorService
                 _logger.LogWarning(
                     "[{ConnectorSource}] Diary paging claimed a previous page but supplied no cursor",
                     ConnectorSource);
-                return new DiaryRead(entries, undated, ids, WalkedEntireDiary: false, windowCovered, CutShort: true, oldestChange);
+                return new DiaryRead(entries, undated, ids, WalkedEntireDiary: false, windowCovered, oldestChange);
             }
 
             // On a full walk nothing short of the end of the diary will do, so the lookahead that
             // normally ends the read is set aside.
             if (windowCovered && !walkToEnd)
-                return new DiaryRead(entries, undated, ids, WalkedEntireDiary: false, windowCovered);
+                return new DiaryRead(entries, undated, ids, WalkedEntireDiary: false, windowCovered, oldestChange);
         }
 
         _logger.LogWarning(
@@ -389,7 +389,7 @@ public class MyFitnessPalConnectorService
             from,
             windowCovered);
 
-        return new DiaryRead(entries, undated, ids, WalkedEntireDiary: false, windowCovered, CutShort: true, oldestChange);
+        return new DiaryRead(entries, undated, ids, WalkedEntireDiary: false, windowCovered, oldestChange);
     }
 
     /// <summary>
@@ -412,11 +412,9 @@ public class MyFitnessPalConnectorService
     /// Whether the walk read the lookahead past the window, where one with no full walk due stops. A walk that
     /// ran out of pages covers any window without it.
     /// </param>
-    /// <param name="CutShort">Whether the walk stopped at the page limit or at a missing cursor.</param>
     /// <param name="OldestChange">
-    /// When the entry changed longest ago of those read was last changed, a deleted one included, for a
-    /// walk that was cut short. Pages run newest change first, so what it did not read was last changed
-    /// no later.
+    /// When the entry changed longest ago of those read was last changed, a deleted one included.
+    /// Pages run newest change first, so what the walk did not read was last changed no later.
     /// </param>
     private sealed record DiaryRead(
         List<MfpFoodDiaryEntryNode> Entries,
@@ -424,8 +422,7 @@ public class MyFitnessPalConnectorService
         HashSet<string> Ids,
         bool WalkedEntireDiary,
         bool WindowCovered,
-        bool CutShort = false,
-        DateTimeOffset? OldestChange = null)
+        DateTimeOffset? OldestChange)
     {
         /// <summary>
         /// Every entry the source still has, not just the ones that mapped into the window. The mapped set is
@@ -612,7 +609,14 @@ public class MyFitnessPalConnectorService
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
             var parsed = JsonSerializer.Deserialize<MfpDiaryResponse>(body);
 
-            return parsed?.Items
+            if (parsed?.Items is not { } items || items.Contains(null))
+            {
+                _logger.LogWarning("MyFitnessPal diary for {Date} has no readable items", date);
+                return null;
+            }
+
+            return items
+                .OfType<MfpDiaryItem>()
                 .Where(i => string.Equals(i.Type, "diary_meal", StringComparison.Ordinal))
                 .ToList();
         }
@@ -664,21 +668,11 @@ public class MyFitnessPalConnectorService
 
         if (!response.IsSuccessStatusCode)
         {
-            // Drop the cached token so the next sync re-authenticates. Without this a token the
-            // server has already rejected stays cached for its full nominal lifetime. Only on 401:
-            // a 403 here is more likely a WAF block, and re-minting a good token every cycle
-            // risks MyFitnessPal rate-limiting the login itself.
-            if (response.StatusCode == HttpStatusCode.Unauthorized)
-                TokenProvider.InvalidateToken();
-
             _logger.LogError(
                 "MyFitnessPal GraphQL returned HTTP {StatusCode}: {ResponseBody}",
                 (int)response.StatusCode,
                 ColumnText.Fit(body, 500));
-            throw new HttpRequestException(
-                $"MyFitnessPal GraphQL returned HTTP {(int)response.StatusCode}",
-                null,
-                response.StatusCode);
+            throw Refused(response.StatusCode);
         }
 
         var parsed = JsonSerializer.Deserialize<MfpGraphQlResponse<MfpBatchSyncData>>(body);
@@ -688,10 +682,33 @@ public class MyFitnessPalConnectorService
             _logger.LogError(
                 "MyFitnessPal GraphQL returned errors: {Errors}",
                 string.Join("; ", errors.Select(e => e.Message)));
+
+            // GraphQL can carry a refusal in a 200 answer.
+            if (parsed.Data?.BatchSync is null && errors.Exists(e => e.RefusesSession))
+                throw Refused(HttpStatusCode.Unauthorized);
+
             return null;
         }
 
-        return parsed?.Data?.BatchSync?.FoodDiaryEntryConnection;
+        var connection = parsed?.Data?.BatchSync?.FoodDiaryEntryConnection;
+        if (connection is null || connection.FoodDiaryEntryEdges is { } edges && !edges.Contains(null!))
+            return connection;
+
+        // An entry left out here would read as one the person deleted (WithdrawDeletedEntriesAsync).
+        _logger.LogError("MyFitnessPal GraphQL returned a diary page with unreadable entries");
+        return null;
+
+        // Drops the cached token on a 401, so the next sync signs in again. Without this a token the
+        // server has already rejected stays cached for its full nominal lifetime. A 403 here is more
+        // likely a WAF block, and re-minting a good token every cycle risks MyFitnessPal
+        // rate-limiting the login itself.
+        HttpRequestException Refused(HttpStatusCode status)
+        {
+            if (status == HttpStatusCode.Unauthorized)
+                TokenProvider.InvalidateToken();
+
+            return new HttpRequestException($"MyFitnessPal GraphQL returned HTTP {(int)status}", null, status);
+        }
     }
 
     /// <summary>

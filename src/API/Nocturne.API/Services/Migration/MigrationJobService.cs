@@ -6,14 +6,18 @@ using Microsoft.EntityFrameworkCore;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Uploads;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Services;
+using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Models;
 using AuthRole = Nocturne.Core.Models.Authorization.Role;
 using Nocturne.Core.Models.Authorization;
 using DecompositionResult = Nocturne.Core.Models.V4.DecompositionResult;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Events;
@@ -975,6 +979,7 @@ internal class MigrationJob
                 RequestEncrypted = StoredRequest,
                 StartedBySubjectId = Starter?.SubjectId,
                 StarterAccessEndsAt = Starter?.AccessEndsAt,
+                StarterReadAsMember = Starter?.ReadAsMember ?? false,
             };
             db.MigrationRuns.Add(run);
         }
@@ -1610,7 +1615,7 @@ internal class MigrationJob
     private MigrationFailureCause? _abandonedAfter;
 
     /// <summary>
-    /// Whether <paramref name="cause"/> ends the whole run. Only while nothing has been imported:
+    /// Whether <paramref name="cause"/> ends the whole run. A removed starter always does. Any other only while nothing has been imported:
     /// there is no partial success to preserve, and a connection-level cause defeats every
     /// remaining collection anyway. Once records are in, the run keeps them and completes — a
     /// connection-level cause then abandons the collections it has not reached rather than
@@ -1618,6 +1623,9 @@ internal class MigrationJob
     /// </summary>
     private bool IsFatal(MigrationFailureCause cause)
     {
+        if (cause is MigrationFailureCause.StarterRemoved)
+            return true;
+
         if (_collectionProgress.Values.Any(c => c.DocumentsMigrated > 0))
             return false;
 
@@ -2068,11 +2076,14 @@ internal class MigrationJob
             return async (page, ct) =>
             {
                 processing.PurifyDocuments(page);
-                var copies = await decomposer.PointAtStoredAsync(page, ct);
+                var (storable, refused) = UnstorableText.Split(page, UnstorableText.ReasonFor);
+                await UnstorableText.RecordAsync(refused, UnstorableText.Of, sp.GetRequiredService<IRejectedUploadRecorder>());
+                var copies = await decomposer.PointAtStoredAsync(storable, ct);
                 var result = await decomposer.DecomposeBatchAsync(
-                    [.. page.Where(a => copies.GetValueOrDefault(a) != PulledCopy.Echo)], WriteOrigin.Backfill, ct);
+                    [.. storable.Where(a => copies.GetValueOrDefault(a) != PulledCopy.Echo)], WriteOrigin.Backfill, ct);
                 await decomposer.RecordAppliedAsync(
-                    [.. page.Where(a => copies.GetValueOrDefault(a) == PulledCopy.UpstreamEdit && !ActivityTime.IsUndated(a))], ct);
+                    [.. storable.Where(a => copies.GetValueOrDefault(a) == PulledCopy.UpstreamEdit && !ActivityTime.IsUndated(a))], ct);
+                result.RefusedAlone += refused.Count;
                 return result;
             };
         });
@@ -2328,8 +2339,10 @@ internal class MigrationJob
             try
             {
                 var before = pull.Tally.DocumentsSkipped;
-                pull.Tally = pull.Tally.Add(await StoreAsync(decompose, reader, page, ct), collection.OneRecordPerDocument);
-                pull.Migrated += page.Length - (pull.Tally.DocumentsSkipped - before);
+                var result = await StoreAsync(decompose, reader, page, ct);
+                pull.Tally = pull.Tally.Add(result, collection.OneRecordPerDocument);
+                pull.Migrated += page.Length - (pull.Tally.DocumentsSkipped - before) - result.RefusedAlone;
+                pull.Failed += result.RefusedAlone;
                 pull.Tally = pull.Tally with
                 {
                     DosesNotTaken = pull.Tally.DosesNotTaken + CountDosesNotTaken(page, reader, pull.DosesNotTakenIds),
@@ -2550,7 +2563,9 @@ internal class MigrationJob
                 }
             }
 
-            await foodService.ImportFoodAsync(importing, ct);
+            var refused = await foodService.ImportFoodAsync(importing, ct);
+            totalMigrated -= refused;
+            totalFailed += refused;
             totalSkipped += documents.Length;
 
             UpdateCollectionProgress(collectionName, 0, totalMigrated, totalFailed, false);
@@ -2790,9 +2805,11 @@ internal class MigrationJob
 
             try
             {
-                var stored = tally.Add(await StoreAsync(decompose, reader, page, ct), collection.OneRecordPerDocument);
+                var result = await StoreAsync(decompose, reader, page, ct);
+                var stored = tally.Add(result, collection.OneRecordPerDocument);
                 return new MongoBatch(
-                    page.Length - (stored.DocumentsSkipped - tally.DocumentsSkipped), failed, outsideWindow,
+                    page.Length - (stored.DocumentsSkipped - tally.DocumentsSkipped) - result.RefusedAlone,
+                    failed + result.RefusedAlone, outsideWindow,
                     stored with { DosesNotTaken = stored.DosesNotTaken + CountDosesNotTaken(page, reader, dosesNotTakenIds) });
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
@@ -2890,8 +2907,8 @@ internal class MigrationJob
         CancellationToken ct
     )
     {
-        var pull = await ReadMongoCollectionAsync(
-            database.GetCollection<BsonDocument>(collectionName), collectionName, batchSize: 1000, StoreBatchAsync, ct);
+        var source = database.GetCollection<BsonDocument>(collectionName);
+        var pull = await ReadMongoCollectionAsync(source, collectionName, batchSize: 1000, StoreBatchAsync, ct);
         if (pull is null)
             return;
 
@@ -2905,7 +2922,8 @@ internal class MigrationJob
             {
                 try
                 {
-                    await TransformAndSaveDocumentAsync(collectionName, document, dbContext, foodService, ct);
+                    if (!await IsReplacedAsync(source, document, ct))
+                        await TransformAndSaveDocumentAsync(collectionName, document, dbContext, foodService, ct);
                 }
                 catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
                 {
@@ -2916,6 +2934,18 @@ internal class MigrationJob
 
             return new MongoBatch(batch.Length - failed, failed, 0, tally);
         }
+    }
+
+    /// <summary>Whether <paramref name="document"/> is an older copy of one write-back sent since (<see cref="UpstreamObjectId"/>).</summary>
+    private static async Task<bool> IsReplacedAsync(IMongoCollection<BsonDocument> source, BsonDocument document, CancellationToken ct)
+    {
+        if (document.GetValue("_id", BsonNull.Value) is not BsonString { Value: var id }
+            || !ObjectId.TryParse(UpstreamObjectId.Of(id), out var sentUnder))
+            return false;
+
+        return await source
+            .Find(Builders<BsonDocument>.Filter.Eq("_id", sentUnder) & Builders<BsonDocument>.Filter.In("identifier", LegacyIdCase.UpstreamForms(id)))
+            .AnyAsync(ct);
     }
 
     private async Task TransformAndSaveDocumentAsync(
@@ -2975,7 +3005,8 @@ internal class MigrationJob
         if (!await ImportableAsync(dbContext, food, ct))
             return;
 
-        await foodService.ImportFoodAsync([food], ct);
+        if (await foodService.ImportFoodAsync([food], ct) > 0)
+            throw new InputRefusedException("A text of the food is longer than Nocturne can store");
     }
 
     /// <summary>
@@ -2996,7 +3027,8 @@ internal class MigrationJob
     /// Whether a migrated food is already held: live, or deleted by the user, whose delete a
     /// re-import must not undo (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>).
     /// A food is held under its id as the food write path stores it (<see cref="RecordIdKey.Matching{T}"/>),
-    /// or under its name and type.
+    /// or under its name and type. A name or type as long as its column may be the cut of another, so such a food is
+    /// held under its id alone.
     /// </summary>
     internal static async Task<bool> FoodImportBlockedAsync(
         NocturneDbContext dbContext, string? originalId, string name, string type, CancellationToken ct)
@@ -3007,7 +3039,8 @@ internal class MigrationJob
                 && ((await dbContext.HeldKeysAsync<FoodEntity>(RecreationBlockKind.OriginalId, [originalId], ct)).Count > 0
                     || (await dbContext.HeldKeysAsync<FoodEntity>(
                         RecreationBlockKind.Id, [RecordIdKey.ParseIdToGuid(originalId).ToString()], ct)).Count > 0))
-            || await held.AnyAsync(f => f.Name == name && f.Type == type, ct);
+            || (name.Length < ColumnLengths.Food.Name - 1 && type.Length < ColumnLengths.Food.Type - 1
+                && await held.AnyAsync(f => f.Name == name && f.Type == type, ct));
     }
 
     /// <summary>
@@ -3164,6 +3197,11 @@ internal class MigrationJob
                 totalMigrated++;
                 UpdateCollectionProgress(collectionName, subjects.Length, totalMigrated, totalFailed, false);
                 UpdateOverallProgress();
+            }
+            catch (MemberAccessChangedException ex)
+            {
+                throw new MigrationSourceException(
+                    "Whoever started the import is no longer a member.", MigrationFailureCause.StarterRemoved, ex);
             }
             catch (Exception ex)
             {

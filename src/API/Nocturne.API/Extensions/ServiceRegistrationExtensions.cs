@@ -60,6 +60,7 @@ using Nocturne.API.Services.V4;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Connectors.Nightscout;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
@@ -715,6 +716,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<SpentPasskeyChallengeCleanupJob>();
         services.AddScheduledJob<PendingIdentityLinkCleanupJob>();
         services.AddScheduledJob<TrustedDeviceCleanupJob>();
+        services.AddScheduledJob<AbandonedEnrolmentCleanupJob>();
         services.AddScheduledJob<RefreshTokenCleanupJob>();
         services.AddScheduledJob<MembershipLapseJob>();
 
@@ -731,6 +733,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IShareLinkService, ShareLinkService>();
         services.AddScoped<ITenantAppearanceReader>(sp => sp.GetRequiredService<IShareLinkService>());
         services.AddScoped<ITenantGlucoseUnits, TenantGlucoseUnits>();
+        services.AddScoped<SubjectGlucoseUnits>();
         // Singleton because its consumer runs at startup outside any request scope; it creates its
         // own scope per notification.
         services.AddSingleton<IShareLinkRotatedNotifier, ShareLinkRotatedNotifier>();
@@ -896,6 +899,7 @@ public static class ServiceRegistrationExtensions
         // Core domain services
         services.AddScoped<HiddenTreatmentCopies>();
         services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<HiddenTreatmentCopies>());
+        services.AddScoped<ServedRowChanges>();
         services.AddScoped<V4TreatmentWrites>();
         services.AddScoped<V4TreatmentChanges>();
         services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<V4TreatmentChanges>());
@@ -1203,10 +1207,14 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<ISignalRBroadcastService, SignalRBroadcastService>();
         services.AddScoped<ISyncProgressReporter, SignalRSyncProgressReporter>();
 
+        services.AddSingleton<RecentWrites>();
+        services.AddScoped<OverlappingWrites>();
+        services.AddScoped<StoredRecordCorrections>();
         services.AddScoped<IRecordChangeSubscriber, SignalRRecordChangeSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, StateSpanRecordChangeSubscriber>();
         services.AddScoped<IRecordChangeSubscriber, SettledSpanTreatments>();
         services.AddScoped<IRecordChangeSubscriber, LegacyStorageRecordChangeSubscriber>();
+        services.AddScoped<IRecordChangeSubscriber, AnnouncementRecordChangeSubscriber>();
         services.AddScoped<IGlucoseReadingBroadcaster, HomeAssistantGlucoseBroadcaster>();
 
         // Push notifications
@@ -1232,6 +1240,7 @@ public static class ServiceRegistrationExtensions
         // In-app notifications
         services.AddScoped<IInAppNotificationService, InAppNotificationService>();
         services.AddScoped<INotificationBell, NotificationBell>();
+        services.AddScoped<DeviceNotificationText>();
         services.AddScoped<NotificationActionHandlerTable>();
         services.AddScoped<NotificationActionAccess>();
         services.AddScheduledJob<NotificationResolutionJob>();
@@ -1318,8 +1327,10 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IClockAlertActions, ClockAlertActions>();
         services.AddScoped<IAlertSnoozeService, AlertSnoozeService>();
         services.AddScoped<AlertRenotifier>();
+        services.AddScoped<IAlertSupersessionReader, AlertSupersessionReader>();
         services.AddScoped<IAlertSupersessionCheck, AlertSupersessionCheck>();
         services.AddScoped<IAlertRepeatCheck, AlertRepeatCheck>();
+        services.AddScoped<IMutedAlertCheck, MutedAlertCheck>();
         services.AddScoped<IExcursionResolutionHandler, ExcursionResolutionHandler>();
         services.AddScoped<IExcursionOpenedHandler, ExcursionOpenedHandler>();
         services.AddScoped<IAcknowledgementEndedHandler, AcknowledgementEndedHandler>();
@@ -1410,6 +1421,7 @@ public static class ServiceRegistrationExtensions
         services.AddConnectorConfigurationView();
         services.AddScheduledJob<ConnectorAddressBackfillJob>();
         services.AddScoped<IConnectorStateStore, ConnectorStateStore>();
+        services.AddScoped<ConnectorSignInHold>();
         services.AddScoped<PlatformSettingsService>();
         services.AddScoped<IConnectorSyncService, ConnectorSyncService>();
         services.AddScoped<IConnectorCursorResetService, ConnectorCursorResetService>();
@@ -1438,7 +1450,8 @@ public static class ServiceRegistrationExtensions
             configuration,
             pollingService: typeof(ConnectorBackgroundService<,>)
         );
-        services.AddSingleton(ConnectorSyncBudget.FromConfiguration(configuration));
+        services.AddSingleton(ConnectorSyncBudget.FromConfiguration(configuration, out var refused));
+        services.AddRefusedConnectorSettings(refused);
         services.AddHostedService<ConnectorRealtimeSupervisor>();
         // IMeterFactory comes from the host; AddMetrics keeps the registration self-sufficient for a
         // host that has not enabled the OpenTelemetry metrics pipeline.

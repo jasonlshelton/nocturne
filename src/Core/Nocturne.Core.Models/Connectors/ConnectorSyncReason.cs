@@ -10,7 +10,7 @@ namespace Nocturne.Core.Models.Connectors;
 /// A member that starts with <c>GoogleHealth</c> is a Google Health import code, named for its snake
 /// case code (<c>rate_limited</c> is <c>GoogleHealthRateLimited</c>). One that starts with <c>Glooko</c> is
 /// recorded by the Glooko connector alone, so its text can name Glooko; the same holds for
-/// <c>Eversense</c> and <c>Twiist</c>.
+/// <c>Eversense</c>, <c>Twiist</c> and <c>MyLife</c>.
 /// </remarks>
 [JsonConverter(typeof(JsonStringEnumConverter<ConnectorSyncReason>))]
 public enum ConnectorSyncReason
@@ -65,8 +65,7 @@ public enum ConnectorSyncReason
     SignInAccountActionRequired,
 
     /// <summary>
-    /// The source refused the sign-in on the configured server, and its own lookup names another
-    /// server for the account.
+    /// The source did not sign the account in on the configured server, and names another server for it.
     /// </summary>
     SignInWrongServer,
 
@@ -150,6 +149,11 @@ public enum ConnectorSyncReason
     /// <summary>CGM readings were left out, because neither the account nor the readings name one glucose unit.</summary>
     GlookoGlucoseUnitUnknown,
 
+    /// <summary>
+    /// The account signed in, but Glooko names another person as its current patient, so nothing is stored.
+    /// </summary>
+    GlookoOtherPatient,
+
     /// <summary>The account signed in, but follows nobody in Eversense NOW, so there is no one to read.</summary>
     EversenseFollowsNobody,
 
@@ -161,6 +165,9 @@ public enum ConnectorSyncReason
 
     /// <summary>The account follows several people, and the web app offers no way to name one.</summary>
     TwiistFollowsSeveral,
+
+    /// <summary>The account sees several people and no patient ID is set, or the one set does not name one of them.</summary>
+    MyLifePatientUnknown,
 
     GoogleHealthNotConnected,
     GoogleHealthNoClient,
