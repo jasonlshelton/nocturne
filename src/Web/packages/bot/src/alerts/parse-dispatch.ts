@@ -1,10 +1,14 @@
 import type { HeldFact } from "@nocturne/api-client";
 import type { AlertPayload, AlertRecipient, ChatAlertDispatch, MetPoint } from "../types.js";
+import { readerDisplay, type ReaderDisplay } from "../lib/reader-display.js";
 
-const field = (source: object, name: string): unknown => (name in source ? Reflect.get(source, name) : undefined);
+const field = (source: object, name: string): unknown =>
+  name in source ? Reflect.get(source, name) : undefined;
 
-const asString = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
-const asNumber = (value: unknown): number | undefined => (typeof value === "number" ? value : undefined);
+const asString = (value: unknown): string | undefined =>
+  typeof value === "string" ? value : undefined;
+const asNumber = (value: unknown): number | undefined =>
+  typeof value === "number" ? value : undefined;
 
 /** The pairs that are objects; a field of another type is left out, and the card shows it raw. */
 const asHeldFacts = (value: unknown): HeldFact[] | undefined =>
@@ -32,6 +36,14 @@ const asMetBy = (value: unknown): MetPoint[] | undefined =>
         }))
     : undefined;
 
+function asDisplay(value: unknown): ReaderDisplay | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  return readerDisplay({
+    glucoseUnits: asString(field(value, "glucoseUnits")),
+    timeZone: asString(field(value, "timeZone")),
+  });
+}
+
 /** A server that does not send the recipient leaves them unknown, who can change nothing. */
 function asRecipient(value: unknown): AlertRecipient {
   const source = typeof value === "object" && value !== null ? value : {};
@@ -41,13 +53,14 @@ function asRecipient(value: unknown): AlertRecipient {
     hasFullAccess: field(source, "hasFullAccess") === true,
     profileSource: asString(field(source, "profileSource")),
     profileApp: asString(field(source, "profileApp")),
+    display: asDisplay(field(source, "display")),
   };
 }
 
 /**
  * Reads the payload without judging its values: a chat alert that is refused is dropped, so only
- * the ids the acknowledge action needs stop delivery. Any other value that is absent or of
- * another type gives a plainer card, and the cards degrade an enum member they do not know.
+ * the ids the acknowledge action needs stop delivery. Any other value that is absent or of another
+ * type gives a plainer card, and the cards degrade an enum member they do not know.
  */
 export function parseAlertPayload(raw: unknown): AlertPayload | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;

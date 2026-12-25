@@ -493,15 +493,19 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         basal.HoldsUntilMills.Should().Be(NowMills + 20 * Minute);
     }
 
-    [Fact]
-    public async Task AnExtendedBolusDeliveredAsATempBasal_IsServedUnderAnOriginInstalledWidgetsKnow()
+    [Theory]
+    [InlineData(TempBasalOrigin.ExtendedBolus, true)]
+    [InlineData(TempBasalOrigin.Manual, false)]
+    public async Task AnExtendedBolusDeliveredAsATempBasal_IsServedUnderAnOriginInstalledWidgetsKnowAndNamedBesideIt(
+        TempBasalOrigin stored, bool isExtendedBolus)
     {
         Schedule("Default", (0, 0.8));
-        _temps.Add(Temp(10, 20, 2.5, TempBasalOrigin.ExtendedBolus));
+        _temps.Add(Temp(10, 20, 2.5, stored));
 
         var basal = (await SummaryAsync()).Basal!;
 
         basal.Origin.Should().Be(BasalDeliveryOrigin.Manual);
+        basal.IsExtendedBolus.Should().Be(isExtendedBolus);
         basal.Rate.Should().Be(2.5);
     }
 
@@ -526,6 +530,23 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         basal.HoldsUntilMills.Should().Be(NowMills + 30 * Minute);
         basal.ScheduledRate.Should().BeNull("there is no schedule");
         basal.ProfileName.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATempBasalWithNoEnd_EndsWhereACopyWithNoRateDoes(bool isShare)
+    {
+        var copy = Temp(8, 5, null);
+        copy.App = "AAPS";
+        copy.Device = "loop";
+        _temps.AddRange([Temp(10, null, 1.4), copy]);
+
+        var basal = (await SummaryAsync(isShare: isShare)).Basal!;
+
+        basal.Rate.Should().Be(1.4);
+        basal.EndMills.Should().Be(NowMills + 5 * Minute);
+        basal.HoldsUntilMills.Should().Be(NowMills + 5 * Minute);
     }
 
     [Fact]
@@ -576,6 +597,30 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
     }
 
     [Fact]
+    public async Task ABasal_HoldsNoLongerThanTheFirstOfTwoSteps()
+    {
+        _patient.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new PatientRecord { Timezone = "UTC" });
+        ScheduleAtSeconds("Default", (0, 0.8), (12 * 3600 + 120, 1.0), (12 * 3600 + 600, 1.2));
+
+        (await SummaryAsync()).Basal!.HoldsUntilMills.Should().Be(NowMills + 2 * Minute);
+    }
+
+    [Fact]
+    public async Task ABasal_HoldsNoLongerThanASwitchToAnotherProfile_OfTheSameRate()
+    {
+        Schedule("Default", (0, 0.8));
+        Schedule("Weekend", (0, 0.8));
+        _activeProfile
+            .Setup(a => a.GetProfileSpansForRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long from, long to, CancellationToken _) =>
+                [new ProfileSpan("Default", from, NowMills + 10 * Minute, null), new ProfileSpan("Weekend", NowMills + 10 * Minute, to, null)]);
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        (basal.ProfileName, basal.HoldsUntilMills).Should().Be(("Default", NowMills + 10 * Minute));
+    }
+
+    [Fact]
     public async Task ABasal_HoldsThroughAStepToTheSameRate()
     {
         _patient.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new PatientRecord { Timezone = "UTC" });
@@ -606,6 +651,22 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         basal.ScheduledRate.Should().Be(0.8);
         basal.StartMills.Should().Be(NowMills - 15 * Minute);
         basal.EndMills.Should().BeNull();
+    }
+
+    /// <summary>The status after three days of silence ended the suspension a day after its start.</summary>
+    [Fact]
+    public async Task ASuspensionThatExpired_LeavesTheScheduledBasal()
+    {
+        Schedule("Default", (0, 0.8));
+        using var fold = new PumpStatusFold();
+        await fold.UploadAsync(Now.UtcDateTime.AddHours(-72), PumpStatusFold.Status(Now.UtcDateTime.AddHours(-72), true));
+        _spans = await fold.UploadAsync(Now.UtcDateTime, PumpStatusFold.Status(Now.UtcDateTime, false));
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        _spans.Should().ContainSingle().Which.EndMills.Should().Be(NowMills - 48 * Hour);
+        basal.Rate.Should().Be(0.8);
+        basal.Origin.Should().Be(BasalDeliveryOrigin.Inferred);
     }
 
     [Theory]
@@ -782,6 +843,29 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         summary.Basal!.Rate.Should().Be(0.8);
         summary.Basal.Origin.Should().Be(BasalDeliveryOrigin.Inferred);
         summary.Loop!.EnactedUntilMills.Should().BeLessThan(NowMills);
+    }
+
+    [Fact]
+    public async Task ATempBasalRecordOlderThanADay_GivesWayToAnEnactedCommand()
+    {
+        Schedule("Default", (0, 0.8));
+        _temps.Add(Temp(28 * 60, -27 * 60, 2.0));
+        _cycles.Add(Cycle(5, enacted: true, rate: 1.4, duration: 30));
+
+        var basal = (await SummaryAsync()).Basal!;
+
+        (basal.Rate, basal.Origin).Should().Be((1.4, BasalDeliveryOrigin.Algorithm));
+    }
+
+    [Fact]
+    public async Task ACycleStampedInTheFuture_DoesNotGiveTheRunningCommand()
+    {
+        Schedule("Default", (0, 0.8));
+        _cycles.Add(Cycle(8, enacted: true, rate: 1.4, duration: 30));
+        _cycles.Add(Cycle(3));
+        _cycles.Add(Cycle(-180, enacted: true, rate: 3.0, duration: 30));
+
+        (await SummaryAsync()).Basal!.Rate.Should().Be(1.4);
     }
 
     [Fact]

@@ -23,10 +23,10 @@ public sealed record ProfileSchedules(
     List<TargetRangeEntry>? TargetRange);
 
 /// <summary>
-/// What a person changed of a profile. A value that is null stays as it is; sensitivity and targets are
-/// in <paramref name="GlucoseUnits"/>, and <paramref name="Dia"/> is in hours.
+/// What a person changed of the profile version whose settings row is <paramref name="VersionId"/>. A value that is
+/// null stays as it is; sensitivity and targets are in <paramref name="GlucoseUnits"/>, and <paramref name="Dia"/> is
+/// in hours.
 /// </summary>
-/// <param name="VersionId">The settings row of the version the person was looking at.</param>
 public sealed record ProfileEdit(
     Guid VersionId,
     string GlucoseUnits,
@@ -101,8 +101,6 @@ internal sealed class HandEnteredProfiles(
     /// an "mmol" label over mg/dL numbers is the mislabelling the legacy profile read suffers.
     /// </summary>
     private const string StoredUnits = "mg/dL";
-
-    private const int WriteLockClass = 0x4E48_5052;
 
     private sealed record Version(
         TherapySettings Settings,
@@ -223,7 +221,7 @@ internal sealed class HandEnteredProfiles(
         var written = await db.ExecuteInTransactionAsync(
             async token =>
             {
-                await db.LockForTransactionAsync(WriteLockClass, db.TenantId, token);
+                await db.LockProfileWritesAsync(token);
                 return await write(db, token);
             },
             async (version, token) => version is null

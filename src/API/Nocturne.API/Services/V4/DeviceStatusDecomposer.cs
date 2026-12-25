@@ -27,8 +27,8 @@ namespace Nocturne.API.Services.V4;
 /// Extracts APS (<see cref="V4Models.ApsSnapshot"/> for OpenAPS/AAPS/Trio and Loop), pump
 /// (<see cref="V4Models.PumpSnapshot"/>), and uploader (<see cref="V4Models.UploaderSnapshot"/>)
 /// snapshots, and persists them with idempotent create-or-update via <c>LegacyId</c> matching. The
-/// sections no snapshot holds go to <see cref="V4Models.DeviceStatusExtras"/>, and a sensor state the
-/// status reports (<see cref="ReportedSensorStates"/>) to a <see cref="V4Models.SensorStateReport"/>
+/// sections no snapshot holds go to <see cref="V4Models.DeviceStatusExtras"/>, and what the status
+/// reports of its CGM sensor (<see cref="ReportedSensorStates"/>) to a <see cref="V4Models.SensorStateReport"/>
 /// written with them.
 /// Device override state is folded into one <see cref="StateSpanCategory.Override"/> span per
 /// override period.
@@ -398,7 +398,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     private static string StoredKey(V4Models.ApsSnapshotMark mark) => mark.LegacyId ?? MongoObjectId.FromGuid(mark.Id);
 
     /// <summary>
-    /// The <see cref="StoredKey"/> of the status whose snapshots were just written, so an override
+    /// The <see cref="StoredKey(V4Models.IV4Record)"/> of the status whose snapshots were just written, so an override
     /// uploaded with a status that has no id is still stored under the key a replace or delete finds.
     /// <see langword="null"/> when no snapshot was written.
     /// </summary>
@@ -557,9 +557,9 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <summary>
     /// Moves <paramref name="span"/> to what carries it on once the statuses <paramref name="leaving"/> names are
     /// gone: the status that holds it at its start, else its device's next status within it. A
-    /// <paramref name="hidden"/> copy has no next one.
+    /// <paramref name="hidden"/> copy has no next one. <paramref name="origin"/> is how the move is written, or null to
+    /// decide only.
     /// </summary>
-    /// <param name="origin">How the move is written, or null to decide only.</param>
     /// <returns>Whether the span has a carrier. One without is left as it was.</returns>
     private async Task<bool> KeepAsync(
         StateSpan span, OverrideStatus? sent, bool hidden, LeavingStatuses leaving,
@@ -823,7 +823,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     }
 
     /// <summary>A stored status that holds a span at the time it starts.</summary>
-    /// <param name="Key">The status's <see cref="StoredKey"/>.</param>
+    /// <param name="Key">The status's <see cref="StoredKey(V4Models.IV4Record)"/>.</param>
     /// <param name="Reported">The active override it sent, or null when it stored none that can be read.</param>
     /// <param name="DeclaredEnd">
     /// The latest end declared by the statuses of that time, but the retracted one, that report
@@ -1078,11 +1078,11 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
     /// <summary>
     /// <see cref="DecomposerBase.PointAtStoredRecordsAsync"/> across the snapshot tables. A status
-    /// with no legacy id is named by its anchor snapshot's id, as <see cref="StoredKey"/> puts it on
+    /// with no legacy id is named by its anchor snapshot's id, as <see cref="StoredKey(V4Models.IV4Record)"/> puts it on
     /// the wire, and the anchor's siblings follow it through their shared correlation id.
     /// </summary>
     /// <remarks>
-    /// An override uploaded with such a status is stored under that same <see cref="StoredKey"/>, so
+    /// An override uploaded with such a status is stored under that same <see cref="StoredKey(V4Models.IV4Record)"/>, so
     /// the adopted legacy id is the override's key too, and its upsert updates the span in place.
     /// </remarks>
     /// <returns>The write-back echoes, which store nothing.</returns>
@@ -1209,17 +1209,17 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         _pumpRepo.GetArrivalsAsync(from, storedAfter, count, ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpModesAsync(
-        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin,
-        bool moveEndsWithStarts = false, CancellationToken ct = default)
+    public async Task<IReadOnlySet<string>> ReplayPumpModesAsync(
+        IReadOnlyCollection<Guid> snapshotIds, WriteOrigin origin, bool moveEndsWithStarts = false,
+        PumpFoldSpans? rebuilt = null, CancellationToken ct = default)
     {
         var pumps = await _pumpRepo.GetByIdsAsync(snapshotIds, ct);
         if (pumps.Count == 0)
-            return new Dictionary<string, DateTime>();
+            return new HashSet<string>();
 
         var spans = await _pumpModes.FoldAndWriteAsync(
-            pumps, origin, ct, storedBy: pumps.Max(p => p.CreatedAt), moveEndsWithStarts);
-        return spans.OpenedArrivals();
+            pumps, origin, ct, storedBy: pumps.Max(p => p.CreatedAt), moveEndsWithStarts, rebuilt);
+        return spans.Opened.Select(s => s.OriginalId).OfType<string>().ToHashSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc />
@@ -1230,7 +1230,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// those stored by then, so a snapshot whose every snapshot at the latest date before it was stored no
     /// later and is in its state has a prior in its state, when the upload it is folded in holds the snapshots
     /// it held when stored. For the suspension, the prior is the latest snapshot that says whether the pump is
-    /// suspended, and a snapshot that does not say is left to the folds when it can expire a suspension
+    /// suspended, and a snapshot that does not contradict it is left to the folds when it can expire a suspension
     /// (<see cref="ReportedSuspensions"/>). The rest are left to the folds
     /// (<see cref="IPumpSnapshotRepository.GetStateChangesAsync"/>).
     /// The exception is a delivering snapshot while a snapshot's suspension is open, which can end it
@@ -1519,6 +1519,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// <summary>An override a person deleted, which an observation of it opens no span for.</summary>
     /// <param name="Device">The device whose statuses reported it, or null when a treatment did.</param>
     /// <param name="Metadata">What it was sent with.</param>
+    /// <param name="From">The earliest time an observation repeats it at.</param>
+    /// <param name="Through">The latest such time, or null when it has no end.</param>
     /// <param name="Span">The span deleted, whose source's next override ends one a treatment left open.</param>
     private sealed record DeletedOverride(
         string? Device, Dictionary<string, object> Metadata, DateTime From, DateTime? Through, StateSpan Span)

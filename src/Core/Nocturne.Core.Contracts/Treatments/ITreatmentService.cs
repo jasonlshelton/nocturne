@@ -12,11 +12,8 @@ namespace Nocturne.Core.Contracts.Treatments;
 public interface ITreatmentService
 {
     /// <summary>
-    /// Get treatments with optional filtering and pagination
+    /// Get a page of treatments, of those the MongoDB query <paramref name="find"/> selects when it is given
     /// </summary>
-    /// <param name="find">Optional MongoDB query filter</param>
-    /// <param name="count">Maximum number of treatments to return</param>
-    /// <param name="skip">Number of treatments to skip for pagination</param>
     Task<IEnumerable<Treatment>> GetTreatmentsAsync(
         string? find = null,
         int? count = null,
@@ -24,8 +21,7 @@ public interface ITreatmentService
         CancellationToken cancellationToken = default
     );
 
-    /// <param name="count">Maximum number of treatments to return</param>
-    /// <param name="skip">Number of treatments to skip for pagination</param>
+    /// <summary>As <see cref="GetTreatmentsAsync(string, int?, int?, CancellationToken)"/> without a filter</summary>
     Task<IEnumerable<Treatment>> GetTreatmentsAsync(
         int count,
         int skip = 0,
@@ -58,10 +54,22 @@ public interface ITreatmentService
     Task<Treatment?> GetTreatmentToEditAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Whether <paramref name="id"/> names a treatment the user deleted, so a save under it must not
-    /// bring the treatment back
+    /// The upload <paramref name="id"/> names, or null: the values its app sent, under the id of its own record, also where
+    /// <see cref="GetTreatmentByIdAsync"/> serves another source's copy of the dose under the id. A repeated upload is
+    /// checked against it, replaces it (<see cref="ReplaceTreatmentAsync"/>) and is answered with its id.
     /// </summary>
-    /// <param name="id">Treatment ID as the client sent it</param>
+    Task<Treatment?> GetUploadedTreatmentAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Every upload stored at <paramref name="mills"/>, each as <see cref="GetUploadedTreatmentAsync"/> gives it, so one
+    /// that reads show another source's copy for is among them.
+    /// </summary>
+    Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether <paramref name="id"/>, as the client sent it, names a treatment the user deleted, so a save under it
+    /// must not bring the treatment back
+    /// </summary>
     Task<bool> IsTreatmentDeletedByUserAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -81,8 +89,6 @@ public interface ITreatmentService
     /// point-in-time evaluation needing a stable window that is independent of how many
     /// newer treatments exist for the tenant.
     /// </summary>
-    /// <param name="fromMills">Inclusive lower bound of the time window (Unix ms).</param>
-    /// <param name="toMills">Inclusive upper bound of the time window (Unix ms).</param>
     /// <returns>Treatments within the range, newest-first.</returns>
     Task<IReadOnlyList<Treatment>> GetTreatmentsByRangeAsync(
         long fromMills,
@@ -100,7 +106,13 @@ public interface ITreatmentService
     /// as sent, at its own time, for a meal stored whole; carbs split off another meal are not matched
     /// as a meal stored whole.
     /// </summary>
-    Task<string?> FindSameEventIdAsync(Treatment treatment, CancellationToken cancellationToken = default);
+    /// <param name="treatment">The document sent without an id.</param>
+    /// <param name="upload">
+    /// Whether it is an upload (a POST), which is of the record its own app stored
+    /// (<see cref="TreatmentFallbackKey.OfTheApp"/>) before any other, or an edit (a PUT) of the one reads show.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    Task<string?> FindSameEventIdAsync(Treatment treatment, bool upload, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Replaces the stored meal <see cref="FindSameEventIdAsync"/> would match <paramref name="treatment"/>
@@ -121,12 +133,9 @@ public interface ITreatmentService
         Treatment treatment, bool upload, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Get treatments modified since a given timestamp, including StateSpan-derived temp basals.
+    /// Get treatments modified after <paramref name="lastModifiedMills"/>, including StateSpan-derived temp basals.
     /// Used by the v3 incremental sync endpoint.
     /// </summary>
-    /// <param name="lastModifiedMills">Unix millisecond cutoff; only treatments modified after this are returned.</param>
-    /// <param name="limit">Maximum number of treatments to return.</param>
-    /// <returns>Collection of recently modified treatments.</returns>
     Task<IEnumerable<Treatment>> GetTreatmentsModifiedSinceAsync(
         long lastModifiedMills,
         int limit = 500,
@@ -139,12 +148,9 @@ public interface ITreatmentService
     /// <remarks>
     /// Each treatment that created or changed a record is announced as reads serve it, under the id
     /// reads serve. One already stored as sent is returned as served but not announced, and one the
-    /// user had deleted, which is not written again, is not announced.
+    /// user had deleted, which is not written again, is not announced. A <see cref="WriteOrigin.Backfill"/>
+    /// <paramref name="origin"/> announces no create: no real-time broadcast and no write-back.
     /// </remarks>
-    /// <param name="origin">
-    /// Write origin for the decomposed records. A <see cref="WriteOrigin.Backfill"/> announces no
-    /// create: no real-time broadcast and no write-back.
-    /// </param>
     /// <returns>
     /// Created treatments with assigned IDs, carrying how many of their records were not written
     /// because the user had deleted them.
@@ -187,8 +193,10 @@ public interface ITreatmentService
         CancellationToken cancellationToken = default
     );
 
-    /// <summary>Counts treatments matching the optional filter.</summary>
-    /// <param name="find">Optional Nightscout-compatible find query.</param>
+    /// <summary>
+    /// Counts the treatments the Nightscout-compatible query <paramref name="find"/> selects, or all when it is
+    /// null.
+    /// </summary>
     Task<long> CountTreatmentsAsync(string? find = null, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -237,6 +245,14 @@ public interface ITreatmentService
         string source, IReadOnlySet<string> legacyIds, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Sends <paramref name="changed"/>, stored records a connector changed in place, onto the documents Nightscout holds
+    /// of them, each half of a meal onto its own, and takes <paramref name="deleted"/>, those it deleted, out of theirs.
+    /// A record that was never sent is left alone: Nightscout has no copy of it to correct. A failed send is logged and
+    /// not thrown.
+    /// </summary>
+    Task SendChangedByConnectorAsync(IReadOnlyCollection<IV4Record> changed, IReadOnlyCollection<IV4Record> deleted);
+
+    /// <summary>
     /// Moves <paramref name="source"/>'s records stored under a treatment's client id
     /// (<see cref="TreatmentClientId"/>) onto the treatment's own id, when nothing is stored under that
     /// id yet. Of treatments sharing a client id, the one at the records' time takes them (the first when
@@ -280,7 +296,6 @@ public interface ITreatmentService
     /// <summary>
     /// Update an existing treatment with WebSocket broadcasting
     /// </summary>
-    /// <param name="treatment">Updated treatment data</param>
     /// <returns>Updated treatment if successful, null otherwise</returns>
     Task<Treatment?> UpdateTreatmentAsync(
         string id,
@@ -301,7 +316,8 @@ public interface ITreatmentService
 
     /// <summary>
     /// <see cref="UpdateTreatmentAsync"/> for a v3 POST that replaces a stored treatment: an upload, so it claims as
-    /// <see cref="ReplaceV1TreatmentAsync"/> does.
+    /// <see cref="ReplaceV1TreatmentAsync"/> does, and it writes the upload <see cref="GetUploadedTreatmentAsync"/> answers,
+    /// not the copy of another source that reads show for it.
     /// </summary>
     Task<Treatment?> ReplaceTreatmentAsync(
         string id,
@@ -312,7 +328,8 @@ public interface ITreatmentService
     /// <summary>
     /// <see cref="UpdateV1TreatmentAsync"/> for a POST that replaces the stored treatment its document matches
     /// by its time and event type. A POST is an upload, so the replace claims a stored treatment that names no
-    /// source or an import label, as any upload does; a PUT is an edit and never claims.
+    /// source or an import label, as any upload does; a PUT is an edit and never claims. It writes the record
+    /// <see cref="ReplaceTreatmentAsync"/> writes.
     /// </summary>
     Task<Treatment?> ReplaceV1TreatmentAsync(
         string id,
@@ -326,7 +343,6 @@ public interface ITreatmentService
     /// Only a <c>created_at</c> the patch names moves the treatment, as a classic socket update moves
     /// it; a <c>mills</c> the patch sends gives no time.
     /// </summary>
-    /// <param name="patchData">JSON merge-patch data</param>
     /// <returns>Patched treatment if successful, null otherwise</returns>
     /// <exception cref="System.Text.Json.JsonException">
     /// The patch is not an object, or a field it names cannot be read as that field.
@@ -342,6 +358,14 @@ public interface ITreatmentService
     /// </summary>
     /// <returns>True if deleted successfully, false otherwise</returns>
     Task<bool> DeleteTreatmentAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <see cref="DeleteTreatmentAsync"/> for a person who deleted the treatment in the app that uploaded it, which the app
+    /// sends as a change to <c>isValid: false</c>. When another source reported the same dose, only the app's own record
+    /// goes, and the other is served.
+    /// </summary>
+    /// <returns>Whether anything was stored under the id.</returns>
+    Task<bool> TakeBackTreatmentAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The stored Pump Suspend and Pump Resume events dated from <paramref name="from"/> on, those dated
@@ -370,13 +394,11 @@ public interface ITreatmentService
     /// <summary>
     /// Folds the stored events <paramref name="deviceEventIds"/> names, of those
     /// <see cref="GetPumpSuspensionInputsAsync"/> lists, into the <see cref="StateSpanCategory.PumpMode"/>
-    /// suspension spans again as one upload, as their decomposition folded them, and writes what changed.
+    /// suspension spans again as one upload, as their decomposition folded them, and writes what changed in one
+    /// transaction, with what the rows a rebuild replaced held
+    /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.WriteRefoldedPumpModeSpansAsync"/>).
     /// </summary>
-    /// <returns>
-    /// The keys of the spans the fold opened, each with when the record that opened it arrived
-    /// (<see cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.CarryPumpModeSpansAsync"/>).
-    /// </returns>
-    Task<IReadOnlyDictionary<string, DateTime>> ReplayPumpSuspensionsAsync(
+    Task ReplayPumpSuspensionsAsync(
         IReadOnlyCollection<Guid> deviceEventIds, WriteOrigin origin,
         CancellationToken cancellationToken = default);
 
@@ -395,10 +417,7 @@ public interface ITreatmentService
     /// </summary>
     Task MovePumpSuspensionsAsync(IReadOnlyCollection<DeviceEvent> redated, WriteOrigin origin, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Delete multiple treatments with optional filtering
-    /// </summary>
-    /// <param name="find">Optional MongoDB query filter</param>
+    /// <summary>Delete the treatments the optional MongoDB query <paramref name="find"/> selects</summary>
     /// <returns>Number of treatments deleted</returns>
     Task<long> DeleteTreatmentsAsync(
         string? find = null,

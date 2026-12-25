@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.API.Tests.Infrastructure;
 using System.Text.Json;
@@ -56,7 +57,7 @@ public class TreatmentDecomposerTests : IDisposable
             .ReturnsAsync((Guid?)null);
 
         _decomposer = TreatmentDecomposerDoubles.Stored(
-            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
+            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new AuditContext(),
             tempBasal: _tempBasalRepoMock.Object,
             stateSpans: _stateSpanServiceMock.Object,
             foods: _treatmentFoodServiceMock.Object,
@@ -808,7 +809,8 @@ public class TreatmentDecomposerTests : IDisposable
             BloodGlucoseInput = 180,
             BloodGlucoseInputSource = "Sensor",
             InsulinOnBoard = 1.5,
-            InsulinRecommendationForCorrection = 2.0,
+            InsulinRecommendationForCarbs = 3.0,
+            InsulinRecommendationForCorrection = 0.5,
             CR = 10.0,
             CalculationType = Nocturne.Core.Models.CalculationType.Suggested
         };
@@ -827,10 +829,31 @@ public class TreatmentDecomposerTests : IDisposable
         calc.BloodGlucoseInputSource.Should().Be("Sensor");
         calc.CarbInput.Should().Be(30);
         calc.InsulinOnBoard.Should().Be(1.5);
-        calc.InsulinRecommendation.Should().Be(2.0);
-        calc.InsulinRecommendationForCorrection.Should().Be(2.0);
+        calc.InsulinRecommendation.Should().Be(3.5);
+        calc.InsulinRecommendationForCarbs.Should().Be(3.0);
+        calc.InsulinRecommendationForCorrection.Should().Be(0.5);
         calc.CarbRatio.Should().Be(10.0);
         calc.CalculationType.Should().Be(V4Models.CalculationType.Suggested);
+    }
+
+    [Theory]
+    [InlineData(3.0, null)]
+    [InlineData(null, 0.5)]
+    public void AnUploadThatNamesOnePartOfTheRecommendation_LeavesTheWholeUnknown(double? forCarbs, double? forCorrection)
+    {
+        var calculation = TreatmentDecomposer.MapToBolusCalculation(
+            new Treatment
+            {
+                Id = "one-part",
+                EventType = "Bolus Wizard",
+                Mills = 1700000000000,
+                InsulinRecommendationForCarbs = forCarbs,
+                InsulinRecommendationForCorrection = forCorrection,
+            },
+            correlationId: null);
+
+        (calculation.InsulinRecommendation, calculation.InsulinRecommendationForCarbs, calculation.InsulinRecommendationForCorrection)
+            .Should().Be((null, forCarbs, forCorrection));
     }
 
     [Fact]
@@ -2564,9 +2587,9 @@ public class TreatmentDecomposerTests : IDisposable
         var factory = new TestNocturneDbContextFactory(_context);
         var group = Guid.CreateVersion7();
         var at = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000).UtcDateTime;
-        await new BolusRepository(factory, Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<BolusRepository>.Instance)
+        await new BolusRepository(factory, Mock.Of<IDuplicateLinker>(), new AuditContext(), NullLogger<BolusRepository>.Instance)
             .CreateAsync(new V4Models.Bolus { LegacyId = "native-meal", Timestamp = at, Insulin = 2, CorrelationId = group }, WriteOrigin.Live);
-        var stored = await new CarbIntakeRepository(factory, Mock.Of<IDuplicateLinker>(), new TestAuditActor(), NullLogger<CarbIntakeRepository>.Instance)
+        var stored = await new CarbIntakeRepository(factory, Mock.Of<IDuplicateLinker>(), new AuditContext(), NullLogger<CarbIntakeRepository>.Instance)
             .CreateAsync(new V4Models.CarbIntake { Timestamp = at, Carbs = 20, CorrelationId = group }, WriteOrigin.Live);
 
         await _decomposer.DecomposeOneAsync(
@@ -3560,8 +3583,10 @@ public class TreatmentDecomposerTests : IDisposable
             written.Metadata![StateSpanMetadataExtensions.UploadedDurationKey].Should().Be(60.0);
     }
 
-    [Fact]
-    public async Task DecomposeAsync_TemporaryTargetCancel_CreatesSpanWithCancelledState()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(30.0)]
+    public async Task DecomposeAsync_TemporaryTargetCancel_CreatesSpanWithCancelledState(double? duration)
     {
         // Arrange
         var treatment = new Treatment
@@ -3569,6 +3594,7 @@ public class TreatmentDecomposerTests : IDisposable
             Id = "temptarget-cancel-1",
             EventType = "Temporary Target Cancel",
             Mills = 1700000000000,
+            Duration = duration,
             EnteredBy = "AAPS"
         };
 

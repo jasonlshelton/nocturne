@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -48,7 +49,7 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
             .ReturnsAsync((Guid?)null);
 
         _decomposer = TreatmentDecomposerDoubles.Stored(
-            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new TestAuditActor(),
+            _context.AsFactory(), Mock.Of<IDuplicateLinker>(), new AuditContext(),
             tempBasal: new Mock<ITempBasalRepository>().AnswersBatchFormsPerRecord().Object,
             devices: deviceService.Object);
     }
@@ -143,6 +144,22 @@ public class TreatmentDecomposerProfileActivationTests : IDisposable
         var served = await ProjectAsync("ps-1");
         served.DurationIsUploaded.Should().BeFalse();
         served.Duration.Should().Be(60);
+    }
+
+    /// <summary>A connector copies the minutes of another server's record, which AAPS had cut to a whole number.</summary>
+    [Fact]
+    public async Task AProfileSwitchAConnectorCopied_LastsItsExactMilliseconds()
+    {
+        var copied = TemporarySwitch();
+        copied.DurationOnWire = 30;
+        copied.DurationInMilliseconds = 1_830_000;
+        copied.DisownDuration();
+
+        await _decomposer.DecomposeOneAsync(copied, WriteOrigin.Live);
+
+        var stored = ProfileActivationMapper.ToDomainModel(await StoredAsync("ps-1"));
+        stored.RequestedDurationMs.Should().Be(1_830_000);
+        stored.EndTimestamp.Should().Be(At(SwitchMills + 1_830_000));
     }
 
     [Fact]

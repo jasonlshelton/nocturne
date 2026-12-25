@@ -1,4 +1,5 @@
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Core.Contracts.Repositories;
 
@@ -171,6 +172,27 @@ public interface ITrackerRepository
     Task<IReadOnlyList<Guid>?> GetDeviceEventCopiesAsync(Guid eventId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Whether one of the device events <paramref name="ids"/> is the one <paramref name="dataSource"/> stored under
+    /// <paramref name="syncIdentifier"/>. Reads in the caller's unit.
+    /// </summary>
+    Task<bool> HasDeviceEventAsync(
+        IReadOnlyCollection<Guid> ids, string dataSource, string syncIdentifier, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The stored records that would describe the same change as <paramref name="unstored"/> once it is written. Reads
+    /// in the caller's unit.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> GetCopiesOfUnstoredAsync(DeviceEvent unstored, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The runs of <paramref name="definitionId"/> whose <see cref="TrackerInstance.CompleteTreatmentId"/> is
+    /// <paramref name="completeTreatmentId"/>: those that <see cref="RevertStartAsync"/> of the run it started reopens.
+    /// It returns runs the caller's history clamp hides, for a decision and never for an answer.
+    /// </summary>
+    Task<IReadOnlyList<TrackerInstance>> GetCompletedByAsync(
+        Guid definitionId, string completeTreatmentId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Whether a run of <paramref name="definitionId"/> was completed after <paramref name="at"/>, or one
     /// that <paramref name="startTreatmentId"/> started, of any definition: a person may since have moved
     /// it (<see cref="CorrectInstanceAsync"/>).
@@ -233,11 +255,9 @@ public interface ITrackerRepository
     /// must be a compare-and-set write: it re-checks under the lock what it read, so a replay of an
     /// attempt that committed finds that changed and writes nothing. A commit that reported failure is
     /// judged by whether the attempt's own transaction committed, which no later writer can change.
+    /// <paramref name="standsWithoutCheck"/> tells whether the result is one a replay would return again, such as an
+    /// attempt that found nothing to change, so it stands without asking whether the commit landed.
     /// </remarks>
-    /// <param name="standsWithoutCheck">
-    /// Whether the result is one a replay would return again, such as an attempt that found nothing to
-    /// change, so it stands without asking whether the commit landed.
-    /// </param>
     Task<T> ExecuteUnderDefinitionLockAsync<T>(
         Guid definitionId,
         Func<ITrackerRepository, CancellationToken, Task<T>> work,

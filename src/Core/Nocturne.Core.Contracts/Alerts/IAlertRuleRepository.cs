@@ -37,7 +37,8 @@ public interface IAlertRuleRepository
 
     /// <summary>
     /// Replaces the rule's channels with <paramref name="channels"/>, stored in the order given,
-    /// after which the stored channels <paramref name="kept"/> selects follow in their stored order.
+    /// after which the stored channels <paramref name="kept"/> selects (none when it is null) follow in
+    /// their stored order.
     /// A channel is written over the stored row of its type and destination, which keeps its id, and
     /// a channel that changes nothing writes nothing; the other stored rows are deleted. Several
     /// channels of one type and destination cannot be told apart, so each takes the stamps its writer
@@ -45,7 +46,6 @@ public interface IAlertRuleRepository
     /// A channel that <see cref="AlertRuleChannelWrite.KeepsStoredSecret"/> takes the secret of the
     /// stored channel with its type and destination, replaced or kept.
     /// </summary>
-    /// <param name="kept">The stored channels to keep; null keeps none.</param>
     Task<bool> ReplaceChannelsAsync(
         Guid ruleId,
         IReadOnlyList<AlertRuleChannelWrite> channels,
@@ -102,10 +102,10 @@ public interface IAlertRuleRepository
     Task<IReadOnlySet<string>> GetInAppDestinationsAsync(CancellationToken ct);
 
     /// <summary>
-    /// The scope class of the rule an alert instance was raised for, null when the instance, its
-    /// excursion or its rule is gone or the rule was never classified.
+    /// The scope of the rule an alert instance was raised for, null when the instance, its
+    /// excursion or its rule is gone.
     /// </summary>
-    Task<RuleScopeClass?> GetScopeClassOfInstanceAsync(Guid alertInstanceId, CancellationToken ct);
+    Task<RuleScope?> GetScopeOfInstanceAsync(Guid alertInstanceId, CancellationToken ct);
 
     /// <summary>
     /// Sets <paramref name="scopeClass"/> on each of <paramref name="rules"/> of <paramref name="tenantId"/>

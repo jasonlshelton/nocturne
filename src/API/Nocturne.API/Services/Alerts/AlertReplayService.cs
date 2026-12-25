@@ -23,6 +23,7 @@ namespace Nocturne.API.Services.Alerts;
 /// </summary>
 internal sealed class AlertReplayService(
     IAlertRepository alertRepository,
+    IAlertRuleRepository ruleRepository,
     IDndWindowRepository dndWindowRepository,
     ISensorGlucoseRepository glucoseRepository,
     ISensorContextEnricher enricher,
@@ -86,6 +87,8 @@ internal sealed class AlertReplayService(
         rules = await WithoutUnusedAutoResolveAsync(rules, ct);
         var readsSeries = RuleDataNeeds.Walk(rules).NeedsGlucoseSeries;
 
+        var undelivered = await UndeliveredAsync(rules, ct);
+
         var started = timeProvider.GetTimestamp();
         var firings = new List<AlertFiring>();
         var hasReadings = false;
@@ -101,7 +104,7 @@ internal sealed class AlertReplayService(
             var series = await BuildTicksAsync(
                 rules, dayStart - FiringSearchLeadIn, dayEnd, arrivals, readsSeries, captureFacts: false, ct);
             var run = await replayEngine.ReplayAsync(
-                new AlertReplayInput(rules, series.Ticks, Until: dayEnd), ct);
+                new AlertReplayInput(rules, series.Ticks, Until: dayEnd, UndeliveredRuleIds: undelivered), ct);
 
             firings.AddRange(run.Events
                 .Where(e => e.RuleId == candidate.Id
@@ -141,6 +144,28 @@ internal sealed class AlertReplayService(
         var deleted = await alertRepository.GetDeletedRuleIdsAsync(named, ct);
         return [.. rules.Select(rule =>
             RuleReferenceResolver.ReadsDeletedRule(LeavesOf(rule), deleted) ? rule with { AutoResolveEnabled = false } : rule)];
+    }
+
+    /// <summary>
+    /// The rules whose opening goes to no channel outside the app
+    /// (<see cref="ChannelDestinations.ReachesOutsideApp"/>), by the channels they have now. Replay sends no
+    /// re-notification, so a channel above the level of the opening does not count.
+    /// </summary>
+    private async Task<IReadOnlySet<Guid>> UndeliveredAsync(IReadOnlyList<AlertRuleSnapshot> rules, CancellationToken ct)
+    {
+        if (!RuleDataNeeds.Walk(rules).NeedsActiveAlerts)
+            return new HashSet<Guid>();
+
+        var channels = await ruleRepository.GetChannelsAsync([.. rules.Select(r => r.Id)], ct);
+        return rules
+            .Select(r => r.Id)
+            .Where(id =>
+            {
+                var own = channels.GetValueOrDefault(id) ?? [];
+                return !own.Any(c => c.FromLevel == own.Min(o => o.FromLevel)
+                                     && ChannelDestinations.ReachesOutsideApp(c.ChannelType));
+            })
+            .ToHashSet();
     }
 
     /// <summary>
@@ -189,7 +214,7 @@ internal sealed class AlertReplayService(
             captureFacts: true, ct);
 
         var run = await replayEngine.ReplayAsync(
-            new AlertReplayInput(rules, series.Ticks, Until: windowEnd), ct);
+            new AlertReplayInput(rules, series.Ticks, Until: windowEnd, UndeliveredRuleIds: await UndeliveredAsync(rules, ct)), ct);
 
         var byId = rules.ToDictionary(r => r.Id);
         var events = run.Events
@@ -219,9 +244,11 @@ internal sealed class AlertReplayService(
         };
     }
 
-    /// <summary>The ticks of one replay window, each enriched as of its own instant.</summary>
-    /// <param name="FactPoints">Empty unless the fact timelines were asked for.</param>
-    /// <param name="HasReadings">Whether any tick had a glucose reading at or before it.</param>
+    /// <summary>
+    /// The ticks of one replay window, each enriched as of its own instant. <paramref name="FactPoints"/> is empty unless
+    /// the fact timelines were asked for, and <paramref name="HasReadings"/> says whether any tick had a glucose reading at
+    /// or before it.
+    /// </summary>
     private sealed record TickSeries(
         IReadOnlyList<AlertReplayTick> Ticks,
         Dictionary<string, List<FactSnapshotPoint>> FactPoints,
@@ -261,7 +288,10 @@ internal sealed class AlertReplayService(
             Live(reading) && reading.CreatedAt > reading.Timestamp ? reading.CreatedAt : reading.Timestamp;
     }
 
-    /// <param name="readsSeries">Whether a rule reads the recent readings, which each tick then carries.</param>
+    /// <summary>
+    /// The ticks of the window. <paramref name="readsSeries"/> says whether a rule reads the recent readings, which each tick
+    /// then carries.
+    /// </summary>
     private async Task<TickSeries> BuildTicksAsync(
         IReadOnlyList<AlertRuleSnapshot> rules,
         DateTime windowStart,

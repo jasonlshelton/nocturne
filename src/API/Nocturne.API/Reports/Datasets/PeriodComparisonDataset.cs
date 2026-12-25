@@ -100,8 +100,8 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
         new("metric", "Figure key", ReportFieldKind.Category, null, "The figure's key: tirTarget, gmi, cv and so on."),
         new("group", "Group", ReportFieldKind.Category, null, "The group the figure is listed under."),
         new("label", "Figure", ReportFieldKind.Category, null, "The figure's name."),
-        new("a", "Period A", ReportFieldKind.Number, null, "The figure over period A, in the row's unit; empty where A has no data."),
-        new("b", "Period B", ReportFieldKind.Number, null, "The figure over period B, in the row's unit; empty where B has no data."),
+        new("a", "Period A", ReportFieldKind.Number, null, "The figure over period A, in the row's unit; empty where A has no data, or too little for it."),
+        new("b", "Period B", ReportFieldKind.Number, null, "The figure over period B, in the row's unit; empty where B has no data, or too little for it."),
         new("delta", "Change", ReportFieldKind.Number, null, "B minus A, in the row's unit."),
         new("changePercent", "Change (%)", ReportFieldKind.Number, "%", "The change as a percent of A."),
         new("direction", "Direction", ReportFieldKind.Category, null,
@@ -198,8 +198,11 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
     /// <summary>Which way a figure is better, or neither.</summary>
     internal enum Better { Neither, Higher, Lower }
 
-    /// <summary>How one figure of the comparison is shown: its row key, group, words, unit and which way is better.</summary>
-    /// <param name="Insulin">Read from insulin and carb records, so left out without <see cref="Scope.TreatmentsRead"/>.</param>
+    /// <summary>
+    /// How one figure of the comparison is shown: its row key, group, words, unit and which way is better. An
+    /// <paramref name="Insulin"/> figure is read from insulin and carb records, so it is left out without
+    /// <see cref="Scope.TreatmentsRead"/>.
+    /// </summary>
     internal sealed record Figure(
         PeriodComparisonMetric Metric,
         string Key,
@@ -244,8 +247,8 @@ internal sealed class PeriodComparisonDataset : ReportDataset<PeriodComparisonPa
 
         new(PeriodComparisonMetric.Gmi, "gmi", "Overview", "GMI", "%", Better.Lower),
         new(PeriodComparisonMetric.Cv, "cv", "Overview", "Variability (CV)", "%", Better.Lower),
-        new(PeriodComparisonMetric.Gri, "gri", "Overview", "Glycemic risk index", "", Better.Lower)
-            { Description = "Glycemic risk index: a score from 0 to 100 computed from the percent of time very low, low, high and very high." },
+        new(PeriodComparisonMetric.Gri, "gri", "Overview", "Glycemia Risk Index", "", Better.Lower)
+            { Description = "Glycemia Risk Index: a score from 0 to 100 computed from the percent of time very low, low, high and very high." },
         new(PeriodComparisonMetric.Mean, "mean", "Overview", "Mean glucose", GlucoseUnitToken, Better.Neither),
         new(PeriodComparisonMetric.HyperMinutesPerDay, "highMinutesPerDay", "Overview", "Time high per day", "min", Better.Lower)
             { Description = "Minutes per day with glucose above the consensus range (high and very high), over the days the readings cover." },

@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Audit;
@@ -31,9 +32,9 @@ public class EntryDecomposerTests : IDisposable
         _context.TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
         var mockDedup = new Mock<IDuplicateLinker>();
         var ctxFactory = new TestNocturneDbContextFactory(_context);
-        var sgRepo = new SensorGlucoseRepository(ctxFactory, mockDedup.Object, new TestAuditActor(), NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
-        var mgRepo = new MeterGlucoseRepository(ctxFactory, new TestAuditActor(), NullLogger<MeterGlucoseRepository>.Instance);
-        var calRepo = new CalibrationRepository(ctxFactory, new TestAuditActor(), NullLogger<CalibrationRepository>.Instance);
+        var sgRepo = new SensorGlucoseRepository(ctxFactory, mockDedup.Object, new AuditContext(), NullLogger<SensorGlucoseRepository>.Instance, TimeProvider.System);
+        var mgRepo = new MeterGlucoseRepository(ctxFactory, new AuditContext(), NullLogger<MeterGlucoseRepository>.Instance);
+        var calRepo = new CalibrationRepository(ctxFactory, new AuditContext(), NullLogger<CalibrationRepository>.Instance);
 
         var mockConfigProvider = new Mock<IGlucoseProcessingConfigProvider>();
         mockConfigProvider.Setup(x => x.GetSourceDefaultsAsync(It.IsAny<CancellationToken>()))
@@ -237,10 +238,9 @@ public class EntryDecomposerTests : IDisposable
     private EntryService NewEntryService(string id)
     {
         _context.ChangeTracker.Clear();
-        var projected = EntryProjection.FromSensorGlucose(
-            SensorGlucoseMapper.ToDomainModel(_context.SensorGlucose.Single(e => e.LegacyId == id)));
+        var stored = SensorGlucoseMapper.ToDomainModel(_context.SensorGlucose.Single(e => e.LegacyId == id));
         var store = new Mock<IEntryStore>();
-        store.Setup(s => s.GetForEditAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new EditedEntry(projected, null));
+        store.Setup(s => s.GetForEditAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new EditedEntry(EntryProjection.FromSensorGlucose(stored), stored, null));
         return new EntryService(store.Object, _decomposer, Mock.Of<IEntryCache>(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, NullLogger<EntryService>.Instance);
     }
 
@@ -380,7 +380,9 @@ public class EntryDecomposerTests : IDisposable
             Device = "dexcom-g6",
             App = "xDrip",
             DataSource = "dexcom-connector",
-            UtcOffset = -300
+            UtcOffset = -300,
+            Units = "mg/dl",
+            IsReadOnly = true,
         };
 
         // Act
@@ -401,6 +403,9 @@ public class EntryDecomposerTests : IDisposable
         cal.DataSource.Should().Be("dexcom-connector");
         cal.UtcOffset.Should().Be(-300);
         cal.CorrelationId.Should().Be(result.CorrelationId);
+        var served = EntryProjection.FromCalibration(cal);
+        served.Units.Should().Be("mg/dl");
+        served.IsReadOnly.Should().BeTrue();
     }
 
     #endregion
