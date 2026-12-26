@@ -153,25 +153,44 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     /// <remarks>Matches the jsonb boolean, so a string <c>"false"</c> is not taken for it.</remarks>
     public async Task<IReadOnlyList<string>> GetLiveInvalidLegacyIdsAsync(CancellationToken ct = default)
     {
+        const string invalid = """{"isValid": false}""";
+        string[] categories = [.. TreatmentSpanCategories];
         await using var db = await contexts.CreateAsync(ct);
-        return await db.Database.SqlQuery<string>(LiveRows.Apply(db.TenantId, $"""
-            SELECT legacy_id AS "Value" FROM temp_basals t
-            WHERE LIVE_ROWS(t) AND legacy_id IS NOT NULL AND (additional_properties -> 'isValid') = 'false'::jsonb
-            UNION
-            SELECT legacy_id FROM profile_activations p
-            WHERE LIVE_ROWS(p) AND legacy_id IS NOT NULL AND (additional_properties -> 'isValid') = 'false'::jsonb
-            UNION
-            SELECT original_id FROM state_spans s
-            WHERE LIVE_ROWS(s) AND original_id IS NOT NULL
-              AND category = ANY({TreatmentSpanCategories.ToArray()})
-              AND (metadata -> 'isValid') = 'false'::jsonb
-            """,
-            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-            "t",
-            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-            "p",
-            // Stryker disable once String : SQL text and alias arguments are exercised only by the Postgres integration tests, which Stryker.NET does not run
-            "s")).OrderBy(id => id).ToListAsync(ct);
+        var ids = new SortedSet<string>(StringComparer.Ordinal);
+        await foreach (var row in RowsReadPaging.SearchAsync(
+            KeyedRow.Start, key => db.TempBasals.AsNoTracking().After(key.Position), SearchPage,
+            t => new KeyedRow(t.Timestamp, t.Id, t.LegacyId),
+            t => t.LegacyId != null && EF.Functions.JsonContains(t.AdditionalPropertiesJson!, invalid), ct))
+            ids.Add(row.LegacyId!);
+        await foreach (var row in RowsReadPaging.SearchAsync(
+            KeyedRow.Start, key => db.ProfileActivations.AsNoTracking().After(key.Position), SearchPage,
+            p => new KeyedRow(p.Timestamp, p.Id, p.LegacyId),
+            p => p.LegacyId != null && EF.Functions.JsonContains(p.AdditionalPropertiesJson!, invalid), ct))
+            ids.Add(row.LegacyId!);
+        await foreach (var row in RowsReadPaging.SearchAsync(
+            KeyedRow.Start, SpansAfter, SearchPage,
+            s => new KeyedRow(s.StartTimestamp, s.Id, s.LegacyId),
+            s => s.LegacyId != null && categories.Contains(s.Category) && EF.Functions.JsonContains(s.MetadataJson!, invalid), ct))
+            ids.Add(row.LegacyId!);
+        return [.. ids];
+
+        IOrderedQueryable<StateSpanEntity> SpansAfter(KeyedRow key)
+        {
+            var (at, id, _) = key;
+            return db.StateSpans.AsNoTracking()
+                .Where(s => s.StartTimestamp >= at && (s.StartTimestamp > at || s.Id > id))
+                .OrderBy(s => s.StartTimestamp).ThenBy(s => s.Id);
+        }
+    }
+
+    /// <summary>Rows a statement of <see cref="GetLiveInvalidLegacyIdsAsync"/> reads, each with its JSON.</summary>
+    private const int SearchPage = 5_000;
+
+    private readonly record struct KeyedRow(DateTime At, Guid Id, string? LegacyId)
+    {
+        public static readonly KeyedRow Start = new(TimedKey.Start.At, TimedKey.Start.Id, null);
+
+        public TimedKey Position => new(At, Id);
     }
 
     /// <inheritdoc />
@@ -264,7 +283,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                     moved += await table.RekeyAsync(db, source, from, to, ct);
 
                 moved += await StateSpansFromSource(db, source, [from])
-                    .ExecuteUpdateAsync(u => u.SetProperty(s => s.LegacyId, LegacyIdCase.Stored(to)), ct);
+                    .RekeyAsync(LegacyIdCase.Stored(to)!, ct);
             }
 
             foreach (var (from, to) in copies)
@@ -310,6 +329,79 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                     return new HashSet<Guid>();
             }
         }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A pump suspension is keyed by the event that opened it, so it takes the key along, unless the key has a live one.
+    /// Saved through the change tracker, as <see cref="HandOverAsync"/> is, for the same reason.
+    /// </remarks>
+    public async Task<int> GatherCopiesAsync(IReadOnlyCollection<SecondCopy> copies, CancellationToken ct = default)
+    {
+        if (copies.Count == 0)
+            return 0;
+
+        try
+        {
+            return await TryGatherCopiesAsync(copies, ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            // Another writer stored a row under a key since the read, so the second attempt finds that key held.
+            return await TryGatherCopiesAsync(copies, ct);
+        }
+    }
+
+    private async Task<int> TryGatherCopiesAsync(IReadOnlyCollection<SecondCopy> copies, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                foreach (var table in DecomposedTreatmentTables.All)
+                {
+                    var gathered = await table.StageGatherAsync(db, copies, token);
+                    if (table.Model == typeof(Core.Models.V4.DeviceEvent) && gathered.Count > 0)
+                        await StoredCopies.StageGatherAsync(
+                            db, db.StateSpans,
+                            [
+                                .. gathered.Select(c => new SecondCopy(
+                                    PumpSuspensionSpanKeys.OfDeviceEvent(c.Key), PumpSuspensionSpanKeys.OfDeviceEvent(c.CopyId))),
+                            ],
+                            token);
+                }
+
+                await StoredCopies.StageGatherAsync(db, TreatmentSpans(db), copies, token);
+                return db.ChangeTracker.HasChanges() ? await db.SaveChangesAsync(token) : 0;
+            },
+            standsWithoutCheck: rows => rows == 0,
+            ct: ct);
+    }
+
+    /// <inheritdoc />
+    public async Task MarkCarbsKeptForSplitAsync(
+        IReadOnlyDictionary<string, string> waiting, IReadOnlyCollection<string> written, CancellationToken ct = default)
+    {
+        if (waiting.Count == 0 && written.Count == 0)
+            return;
+
+        await using var db = await contexts.CreateAsync(ct);
+        foreach (var (legacyId, mark) in waiting)
+        {
+            var forms = LegacyIdCase.LookupForms(legacyId);
+            await db.CarbIntakes.Where(c => c.LegacyId != null && forms.Contains(c.LegacyId))
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.UpstreamFingerprint, mark), ct);
+        }
+
+        var ids = LegacyIdCase.LookupForms(written);
+        var marked = (await db.CarbIntakes.AsNoTracking()
+                .Where(c => c.LegacyId != null && ids.Contains(c.LegacyId) && c.UpstreamFingerprint != null)
+                .Select(c => new { c.Id, c.UpstreamFingerprint })
+                .ToListAsync(ct))
+            .Where(c => StoredFingerprint.IsKeptForSplit(c.UpstreamFingerprint)).Select(c => c.Id).ToArray();
+        if (marked.Length > 0)
+            await db.CarbIntakes.Where(c => marked.Contains(c.Id))
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.UpstreamFingerprint, (string?)null), ct);
     }
 
     /// <summary>
@@ -427,7 +519,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
     /// <inheritdoc />
     public Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
-        => StampAsync(records, WriteBackSentStamp.Accepted, ct);
+        => StampAsync(records, WriteBackSentStamp.Accepted, ct, deletedToo: true);
 
     /// <inheritdoc />
     public Task RecordAppliedAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
@@ -440,7 +532,8 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     private Task StampAsync(
         IReadOnlyList<WriteBackSentRecord> records,
         Func<string?, WriteBackSentRecord, DateTimeOffset, string?> next,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool deletedToo = false)
         => WriteBackSentStamp.RunAsync(contexts, time, records, next, async (db, stamp, token) =>
         {
             var byCorrelation = new Dictionary<Guid, WriteBackSentRecord>();
@@ -458,6 +551,13 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             foreach (var table in DecomposedTreatmentTables.All)
                 await table.StampSentAsync(db, stamp, byCorrelation, token);
             await stamp.WriteAsync(TreatmentSpans(db), token);
+
+            if (deletedToo && stamp.WithoutTheirRow() is { Count: > 0 } deleted)
+            {
+                foreach (var table in DecomposedTreatmentTables.All)
+                    await table.StampDeletedAsync(db, stamp, deleted, token);
+                await stamp.WriteDeletedAsync(TreatmentSpans(db), deleted, token);
+            }
         }, ct);
 
     /// <inheritdoc />
@@ -517,6 +617,61 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Answers nothing under a history clamp, which can hide a live row that holds the key: its copy would be removed.
+    /// </remarks>
+    public async Task<IReadOnlySet<string>> GetDeletedSentKeysAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        var none = new HashSet<string>();
+        if (rowIds.Count == 0)
+            return none;
+
+        await using var db = await contexts.CreateAsync(ct);
+        if (db.HistoryClamped)
+            return none;
+
+        Guid[] ids = [.. rowIds];
+        var sent = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var table in DecomposedTreatmentTables.All)
+        {
+            if (await table.AnyLiveAsync(db, ids, ct))
+                return none;
+            sent.UnionWith(await table.DeletedSentKeysAsync(db, ids, ct));
+        }
+
+        if (await TreatmentSpans(db).AnyAsync(s => ids.Contains(s.Id) && s.DeletedAt == null, ct))
+            return none;
+        sent.UnionWith(await TreatmentSpans(db).Where(s => s.Source != DataSources.NightscoutConnector).DeletedSentKeysAsync(ids, ct));
+        if (sent.Count == 0)
+            return sent;
+
+        string[] keys = [.. sent];
+        var forms = LegacyIdCase.LookupForms(keys);
+        List<string> held = await TreatmentSpans(db).AsNoTracking()
+            .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
+            .Select(s => s.LegacyId!)
+            .ToListAsync(ct);
+        foreach (var table in DecomposedTreatmentTables.All)
+            held.AddRange(await table.LiveLegacyIdsBesideAsync(db, keys, [], ct));
+        var live = held.Select(LegacyIdCase.Stored).ToHashSet();
+        sent.RemoveWhere(key => live.Contains(LegacyIdCase.Stored(key)));
+        return sent;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        var found = new HashSet<Guid>();
+        if (rowIds.Count == 0)
+            return found;
+
+        await using var db = await contexts.CreateAsync(ct);
+        foreach (var type in (RecordType[])[RecordType.Bolus, RecordType.CarbIntake])
+            found.UnionWith(await DuplicateGroupServing.WithLiveCopiesAsync(db, type, [.. rowIds], ct));
+        return found;
+    }
+
+    /// <inheritdoc />
     public async Task<string?> GetPulledCopyLegacyIdAsync(Guid recordId, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
@@ -558,7 +713,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     /// The live spans of <see cref="TreatmentSpanCategories"/> that no activity wrote
     /// (<see cref="StateSpanOrigin.NotWrittenFromActivity"/>).
     /// </summary>
-    private static IQueryable<StateSpanEntity> TreatmentSpans(NocturneDbContext db)
+    internal static IQueryable<StateSpanEntity> TreatmentSpans(NocturneDbContext db)
     {
         string[] categories = [.. TreatmentSpanCategories];
         return db.StateSpans.Where(s => categories.Contains(s.Category)).Where(StateSpanOrigin.NotWrittenFromActivity);

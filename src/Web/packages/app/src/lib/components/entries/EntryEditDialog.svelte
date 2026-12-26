@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { refreshAll } from "$app/navigation";
   import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
   import { FormError, useSubmission, type Submission } from "#lib/forms/index.js";
   import type {
@@ -46,6 +45,7 @@
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { untrack } from "svelte";
   import { randomUUID } from "#lib/utils/index.js";
+  import { utcOffsetAt } from "#lib/utils/timezone.js";
   import { canWriteEntryKind } from "./can-log-events";
   import { keepsInsulin, toUpdateRequest } from "./entry-update-request";
   import { missingBolusParts } from "./extended-bolus-parts.svelte";
@@ -59,6 +59,7 @@
     lockedText,
     mayHaveWorked,
     offerUndo,
+    refreshPage,
     removalText,
     type Deletion,
     type StoredEntry,
@@ -194,6 +195,11 @@
     return stored === undefined ? mills : stored + moved;
   }
   const timestampOf = (kind: EntryCategoryId) => new Date(millsOf(kind)).toISOString();
+  /** A record the dialog opened on keeps its offset, also when it has none. */
+  function utcOffsetOf(kind: EntryCategoryId): number | undefined {
+    const opened = openedRecord(kind);
+    return opened ? opened.data.utcOffset : utcOffsetAt(millsOf(kind));
+  }
 
   let carbsPendingFoods = $state<PendingFood[]>([]);
 
@@ -586,7 +592,7 @@
   }
 
   /** The kinds whose requests take a correlation id. */
-  const GROUPED_KINDS = ["bolus", "carbs", "basalInjection"] as const;
+  const GROUPED_KINDS = ["bolus", "carbs", "basalInjection", "note"] as const;
 
   /**
    * The correlation id the sections of this dialog share: that of the entry it opened on, else the
@@ -747,21 +753,6 @@
   });
 
   /**
-   * The refresh that SvelteKit runs after each form by itself, which {@link saveSection} turns off.
-   *
-   * It brings the remote queries up to date. The `load` results can be dropped: closing the dialog
-   * also steps the history back, and SvelteKit discards the page data of a refresh that a history
-   * step overtakes.
-   */
-  async function refreshPage() {
-    try {
-      await refreshAll();
-    } catch (err) {
-      console.error("Failed to refresh the page after a save:", err);
-    }
-  }
-
-  /**
    * Opens or closes the dialog. It stays open during a save or a delete: its parent drops the entry
    * when it closes, and a section still to be saved would then create a record instead of updating
    * one.
@@ -772,10 +763,7 @@
     if (next) return;
     onClose();
     if (taken.length === 0) return;
-    offerUndo(taken, () => {
-      realtimeStore?.noteTreatmentWrite();
-      void refreshPage();
-    });
+    offerUndo(taken, realtimeStore);
     taken = [];
   }
 
@@ -878,6 +866,7 @@
           ...toUpdateRequest.bolus({
             ...sections.bolus,
             mills: millsOf("bolus"),
+            utcOffset: utcOffsetOf("bolus"),
             duration: bolusDuration,
             insulinContext: bolusInsulinContext,
           }),
@@ -886,6 +875,7 @@
       />
     {:else}
       <input {...createBolusForm.fields.timestamp.as("hidden", timestampOf("bolus"))} />
+      <input {...createBolusForm.fields.utcOffset.as("hidden", utcOffsetAt(millsOf("bolus")))} />
       {#if correlationId}
         <input {...createBolusForm.fields.correlationId.as("hidden", correlationId)} />
       {/if}
@@ -946,12 +936,19 @@
       <RequestFields
         fields={updateCarbIntakeForm.fields.request}
         request={{
-          ...toUpdateRequest.carbs({ ...sections.carbs, mills: millsOf("carbs") }),
+          ...toUpdateRequest.carbs({
+            ...sections.carbs,
+            mills: millsOf("carbs"),
+            utcOffset: utcOffsetOf("carbs"),
+          }),
           correlationId,
         }}
       />
     {:else}
       <input {...createCarbIntakeForm.fields.timestamp.as("hidden", timestampOf("carbs"))} />
+      <input
+        {...createCarbIntakeForm.fields.utcOffset.as("hidden", utcOffsetAt(millsOf("carbs")))}
+      />
       {#if correlationId}
         <input {...createCarbIntakeForm.fields.correlationId.as("hidden", correlationId)} />
       {/if}
@@ -991,10 +988,17 @@
       <input {...updateBGCheckForm.fields.id.as("hidden", existingBGCheck.id)} />
       <RequestFields
         fields={updateBGCheckForm.fields.request}
-        request={toUpdateRequest.bgCheck({ ...sections.bgCheck, mills: millsOf("bgCheck") })}
+        request={toUpdateRequest.bgCheck({
+          ...sections.bgCheck,
+          mills: millsOf("bgCheck"),
+          utcOffset: utcOffsetOf("bgCheck"),
+        })}
       />
     {:else}
       <input {...createBGCheckForm.fields.timestamp.as("hidden", timestampOf("bgCheck"))} />
+      <input
+        {...createBGCheckForm.fields.utcOffset.as("hidden", utcOffsetAt(millsOf("bgCheck")))}
+      />
       <input {...createBGCheckForm.fields.glucose.as("hidden", sections.bgCheck?.glucose ?? 0)} />
       <input
         {...createBGCheckForm.fields.glucoseType.as(
@@ -1016,6 +1020,7 @@
 
 <!-- Hidden note form -->
 {#if sections.note != null}
+  {@const correlationId = correlationIdToSend("note")}
   <form
     bind:this={noteFormRef}
     class="hidden"
@@ -1027,10 +1032,21 @@
       <input {...updateNoteForm.fields.id.as("hidden", existingNote.id)} />
       <RequestFields
         fields={updateNoteForm.fields.request}
-        request={toUpdateRequest.note({ ...sections.note, mills: millsOf("note") })}
+        request={{
+          ...toUpdateRequest.note({
+            ...sections.note,
+            mills: millsOf("note"),
+            utcOffset: utcOffsetOf("note"),
+          }),
+          correlationId,
+        }}
       />
     {:else}
+      {#if correlationId}
+        <input {...createNoteForm.fields.correlationId.as("hidden", correlationId)} />
+      {/if}
       <input {...createNoteForm.fields.timestamp.as("hidden", timestampOf("note"))} />
+      <input {...createNoteForm.fields.utcOffset.as("hidden", utcOffsetAt(millsOf("note")))} />
       <input {...createNoteForm.fields.text.as("hidden", sections.note?.text ?? "")} />
       <input
         {...createNoteForm.fields.isAnnouncement.as(
@@ -1065,10 +1081,17 @@
         request={toUpdateRequest.deviceEvent({
           ...sections.deviceEvent,
           mills: millsOf("deviceEvent"),
+          utcOffset: utcOffsetOf("deviceEvent"),
         })}
       />
     {:else}
       <input {...createDeviceEventForm.fields.timestamp.as("hidden", timestampOf("deviceEvent"))} />
+      <input
+        {...createDeviceEventForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("deviceEvent"))
+        )}
+      />
       <input
         {...createDeviceEventForm.fields.eventType.as(
           "hidden",
@@ -1109,6 +1132,7 @@
           ...toUpdateRequest.basalInjection({
             ...sections.basalInjection,
             mills: millsOf("basalInjection"),
+            utcOffset: utcOffsetOf("basalInjection"),
             units: sections.basalInjection?.units ?? 0,
           }),
           correlationId,
@@ -1117,6 +1141,12 @@
     {:else}
       <input
         {...createBasalInjectionForm.fields.timestamp.as("hidden", timestampOf("basalInjection"))}
+      />
+      <input
+        {...createBasalInjectionForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("basalInjection"))
+        )}
       />
       {#if correlationId}
         <input {...createBasalInjectionForm.fields.correlationId.as("hidden", correlationId)} />
@@ -1257,6 +1287,7 @@
               <BasalInjectionSection
                 bind:injection={sections.basalInjection}
                 mills={millsOf("basalInjection")}
+                utcOffset={utcOffsetOf("basalInjection")}
                 onRemove={
                   canRemoveSection("basalInjection")
                     ? () => removeSection("basalInjection")
