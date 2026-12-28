@@ -126,6 +126,7 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("state_spans", "sys_updated_at", "timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP"),
         ("sensor_glucose", "outside_sensor_range", "character varying(16)"),
         ("temp_basals", "reported_percent", "double precision"),
+        ("temp_basals", "extended_bolus_rate", "double precision"),
         ("bolus_calculations", "insulin_recommendation_for_correction", "double precision"),
         ("boluses", "loop_withholding", "smallint NOT NULL DEFAULT 0"),
         ("carb_intakes", "loop_withholding", "smallint NOT NULL DEFAULT 0"),
@@ -151,6 +152,10 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("profile_activations", "legacy_id_hash", "character varying(24)"),
         ("state_spans", "legacy_id_hash", "character varying(24)"),
         ("carb_intakes", "split_carbs_hash", "character varying(24)"),
+        ("basal_injections", "released_delete_at", "timestamp with time zone"),
+        ("heart_rates", "released_delete_at", "timestamp with time zone"),
+        ("sensor_state_reports", "released_delete_at", "timestamp with time zone"),
+        ("step_counts", "released_delete_at", "timestamp with time zone"),
     ];
 
     /// <summary>
