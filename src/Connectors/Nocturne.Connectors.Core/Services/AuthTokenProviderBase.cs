@@ -1,4 +1,6 @@
+using Nocturne.Connectors.Core.Utilities;
 using System.Net;
+using System.Reflection;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Extensions;
@@ -60,6 +62,9 @@ public abstract class AuthTokenProviderBase<TConfig>(
     ///     already retried.
     /// </summary>
     private bool _attemptSpentByRetryHandler;
+
+    /// <summary>Whether the current login attempt was answered with a 429 last.</summary>
+    private bool _attemptLimited;
 
     /// <summary>
     ///     Default token lifetime buffer in minutes.
@@ -133,8 +138,9 @@ public abstract class AuthTokenProviderBase<TConfig>(
             _logger.LogDebug("Token expired or missing, acquiring new token for {ProviderName}", GetType().Name);
 
             _signInFailure = null;
+            _attemptLimited = false;
             _tokenCache.SetSignInFailure(ConnectorName, tenantId, null);
-            var signIn = new ConnectorSignIn(config);
+            var signIn = new ConnectorSignIn(config, PersonOf(config));
             var result = await AcquireTokenAsync(config, cancellationToken);
 
             if (result.Token != null)
@@ -159,7 +165,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
         catch (OutboundRefusedException ex) when (ex.IsFinal && !RethrowTokenAcquisitionExceptions)
         {
             _logger.LogError("Token acquisition for {ProviderName} was not sent: {Reason}", GetType().Name, ex.Message);
-            EndLoginOnRefusal();
+            EndLoginOnRefusal(ex);
             _tokenCache.SetSignInFailure(ConnectorName, tenantId, SignInFailureReason);
             return null;
         }
@@ -178,6 +184,15 @@ public abstract class AuthTokenProviderBase<TConfig>(
     }
 
     /// <summary>
+    ///     The settings that say whose data a session reads beside those it is signed in with, such as the
+    ///     patient of an account that follows several. A cached session of another person is not used.
+    /// </summary>
+    protected internal virtual string? PersonOf(TConfig config) => PatientSetting?.GetValue(config)?.ToString()?.Trim();
+
+    private static readonly PropertyInfo? PatientSetting = typeof(TConfig).GetProperties().FirstOrDefault(property =>
+        property.GetCustomAttribute<ConnectorPropertyAttribute>()?.Key is ConnectorPropertyKey.PatientId);
+
+    /// <summary>
     ///     The cached session when it is one of <paramref name="config"/>, which it then belongs to: a token
     ///     this run stores moves on the secrets of this run, not those of the run that signed in.
     /// </summary>
@@ -186,10 +201,10 @@ public abstract class AuthTokenProviderBase<TConfig>(
         var cached = await _tokenCache.GetAsync(ConnectorName, tenantId);
         if (cached?.SignedInWith is null)
             return cached;
-        if (!cached.SignedInWith.IsOf(config))
+        if (!cached.SignedInWith.IsOf(config, PersonOf(config)))
             return null;
 
-        await _tokenCache.SetAsync(ConnectorName, tenantId, cached with { SignedInWith = new ConnectorSignIn(config) });
+        await _tokenCache.SetAsync(ConnectorName, tenantId, cached with { SignedInWith = new ConnectorSignIn(config, PersonOf(config)) });
         return cached;
     }
 
@@ -199,11 +214,13 @@ public abstract class AuthTokenProviderBase<TConfig>(
     /// </summary>
     /// <remarks>
     ///     Unlike the cached sign-in failure, a login that ran out of attempts or threw is reported
-    ///     here too, as <see cref="ConnectorSyncReason.SignInUnavailable"/>: that run did fail, and
+    ///     here too, as <see cref="ConnectorSyncReason.SignInUnavailable"/>, or as
+    ///     <see cref="ConnectorSyncReason.RateLimited"/> when a 429 ended it: that run did fail, and
     ///     only a refusal may send the tenant to their credentials. Read it only right after the null
     ///     token it explains.
     /// </remarks>
-    public ConnectorSyncReason SignInFailureReason => _signInFailure ?? ConnectorSyncReason.SignInUnavailable;
+    public ConnectorSyncReason SignInFailureReason =>
+        _signInFailure ?? (_attemptLimited ? ConnectorSyncReason.RateLimited : ConnectorSyncReason.SignInUnavailable);
 
     /// <summary>
     ///     Attempts a live authentication with the supplied configuration, bypassing the
@@ -221,6 +238,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
         TConfig config, CancellationToken cancellationToken = default)
     {
         _signInFailure = null;
+        _attemptLimited = false;
         try
         {
             var result = await AcquireTokenAsync(config, cancellationToken);
@@ -232,7 +250,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
         catch (OutboundRefusedException ex) when (ex.IsFinal)
         {
             _logger.LogWarning("Credential verification for {ProviderName} was not sent: {Reason}", GetType().Name, ex.Message);
-            EndLoginOnRefusal();
+            EndLoginOnRefusal(ex);
             return ConnectorCredentialVerificationResult.Failed(SignInFailureReason);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
@@ -322,7 +340,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
     ///     Ends the current login on a request that was not sent and would be refused again
     ///     (<see cref="OutboundRefusedException.IsFinal"/>).
     /// </summary>
-    private void EndLoginOnRefusal() => _signInFailure = ConnectorSyncReason.RequestRefused;
+    private void EndLoginOnRefusal(OutboundRefusedException refusal) => _signInFailure = ConnectorFaults.ReasonOf(refusal);
 
     /// <summary>
     ///     Attempts <paramref name="operation"/> under the shared connector retry loop; see
@@ -353,6 +371,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
             async (attempt, _) =>
             {
                 _attemptRefusal = null;
+                _attemptLimited = false;
                 _attemptSpentByRetryHandler = false;
                 try
                 {
@@ -376,7 +395,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
                         attempt + 1,
                         ex.Message);
 
-                    EndLoginOnRefusal();
+                    EndLoginOnRefusal(ex);
                     return RetryStep<T>.Complete(default);
                 }
                 catch (HttpRequestException ex)
@@ -386,6 +405,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
                     // all — a transport failure, which another attempt can change.
                     var shouldRetry = ex.StatusCode is not { } status
                                       || HttpResponseExtensions.IsRetryableStatusCode(status);
+                    _attemptLimited = ex.StatusCode is HttpStatusCode.TooManyRequests;
 
                     _logger.Log(
                         shouldRetry ? LogLevel.Warning : LogLevel.Error,
@@ -474,6 +494,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
         CancellationToken cancellationToken)
     {
         RecordLoginAnswer(response.StatusCode);
+        _attemptLimited = response.StatusCode is HttpStatusCode.TooManyRequests;
         var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
 
         if (response.IsRetryableError())

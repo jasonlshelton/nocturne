@@ -340,11 +340,40 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     public virtual async Task<bool> HasRedeemableGuestCodeAsync(DateTime now, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
-        return await lease.Context.OAuthGrants.AnyAsync(
-            g => g.GrantType == OAuthGrantTypes.Guest
-                 && g.RevokedAt == null
-                 && g.ActivatedAt == null
-                 && g.ExpiresAt > now, ct);
+        var db = lease.Context;
+        return await RedeemableGuests(db, now).AnyAsync(ct);
+    }
+
+    /// <summary>The guest links nobody has redeemed that are unrevoked and unexpired at <paramref name="now"/>, whoever made them.</summary>
+    private static IQueryable<OAuthGrantEntity> UnusedGuestCodes(IQueryable<OAuthGrantEntity> grants, DateTime now) =>
+        grants.Where(g => g.GrantType == OAuthGrantTypes.Guest
+                          && g.RevokedAt == null
+                          && g.ActivatedAt == null
+                          && g.ExpiresAt > now);
+
+    private static IQueryable<OAuthGrantEntity> RedeemableGuests(NocturneDbContext db, DateTime now) =>
+        UnusedGuestCodes(db.OAuthGrants, now)
+            .Where(db.NotMadeByPausedMember<OAuthGrantEntity>(g => g.TenantId, g => g.CreatedBySubjectId));
+
+    private static Expression<Func<OAuthGrantEntity, bool>> MadeByPausedMember(NocturneDbContext db) =>
+        db.MadeByPausedMember<OAuthGrantEntity>(g => g.TenantId, g => g.CreatedBySubjectId);
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> IsGuestCodePausedAsync(string codeHash, DateTime now, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        return await UnusedGuestCodes(db.OAuthGrants, now)
+            .Where(g => g.TokenHash == codeHash)
+            .AnyAsync(MadeByPausedMember(db), ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> IsMadeByPausedMemberAsync(Guid grantId, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+        return await db.OAuthGrants.Where(g => g.Id == grantId).AnyAsync(MadeByPausedMember(db), ct);
     }
 
     /// <inheritdoc/>
@@ -545,25 +574,40 @@ public class OAuthGrantRepository : IOAuthGrantRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<OAuthGrantRecord?> FindRedeemableGuestAsync(string codeHash, DateTime now, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        return ToRecord(await RedeemableGuests(lease.Context, codeHash, now).AsNoTracking().FirstOrDefaultAsync(ct));
+    }
+
+    private static IQueryable<OAuthGrantEntity> RedeemableGuests(NocturneDbContext db, string codeHash, DateTime now) =>
+        RedeemableGuests(db, now).Where(g => g.TokenHash == codeHash);
+
+    /// <inheritdoc/>
     public virtual async Task<OAuthGrantRecord?> ActivateGuestAsync(
         string codeHash, DateTime now, GrantPresentation presentation, CancellationToken ct)
     {
+        if (_unit is not null)
+            throw new InvalidOperationException("A unit stages the save, so the row lock would end before the write.");
+
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
-        var entity = await db.OAuthGrants.FirstOrDefaultAsync(
-            g => g.TokenHash == codeHash
-                 && g.GrantType == OAuthGrantTypes.Guest
-                 && g.RevokedAt == null
-                 && g.ActivatedAt == null
-                 && g.ExpiresAt > now, ct);
-        if (entity is null)
-            return null;
+        return await db.ExecuteInTransactionJudgedByCommitAsync(async token =>
+        {
+            // The row is held before the code is judged, so a second redemption waits and then finds it used.
+            if (db.Database.IsNpgsql())
+                await db.Database.ExecuteSqlAsync($"SELECT 1 FROM oauth_grants WHERE token_hash = {codeHash} FOR UPDATE", token);
 
-        entity.ActivatedAt = now;
-        entity.ActivatedIp = presentation.IpAddress;
-        entity.ActivatedUserAgent = presentation.UserAgent;
-        await SaveAsync(db, ct);
-        return ToRecord(entity);
+            var entity = await RedeemableGuests(db, codeHash, now).FirstOrDefaultAsync(token);
+            if (entity is null)
+                return null;
+
+            entity.ActivatedAt = now;
+            entity.ActivatedIp = presentation.IpAddress;
+            entity.ActivatedUserAgent = presentation.UserAgent;
+            await SaveAsync(db, token);
+            return ToRecord(entity);
+        }, standsWithoutCheck: activated => activated is null, detachBeforeEachAttempt: e => e is OAuthGrantEntity, ct: ct);
     }
 
     /// <inheritdoc/>
