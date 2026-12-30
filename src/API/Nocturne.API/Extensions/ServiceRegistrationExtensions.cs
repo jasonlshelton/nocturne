@@ -64,6 +64,7 @@ using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout;
@@ -113,6 +114,12 @@ namespace Nocturne.API.Extensions;
 public static class ServiceRegistrationExtensions
 {
     /// <summary>
+    /// Rate-limiting policy for the token endpoint, but for the refresh requests that <see cref="RefreshRequestLimiter"/>
+    /// counts, and for introspection.
+    /// </summary>
+    public const string OAuthTokenRateLimitPolicy = "oauth-token";
+
+    /// <summary>
     /// Rate-limiting policy for the documentation endpoints, which are mapped rather than
     /// controller actions and so cannot carry the attribute.
     /// </summary>
@@ -144,7 +151,7 @@ public static class ServiceRegistrationExtensions
     /// </summary>
     internal static readonly (string Policy, Func<HttpContext, string> PartitionKey, int PermitLimit, TimeSpan Window)[] FixedWindowPolicies =
     [
-        ("oauth-token", ClientRateLimitKey.Resolve, 30, TimeSpan.FromMinutes(1)),
+        (OAuthTokenRateLimitPolicy, ClientRateLimitKey.Resolve, 30, TimeSpan.FromMinutes(1)),
         ("oauth-device", ClientRateLimitKey.Resolve, 10, TimeSpan.FromMinutes(1)),
         // RFC 7591 Dynamic Client Registration.
         ("oauth-register", ClientRateLimitKey.Resolve, 10, TimeSpan.FromHours(1)),
@@ -535,6 +542,7 @@ public static class ServiceRegistrationExtensions
 
         services.AddSingleton<IOwnerNoticeLedger, OwnerNoticeLedger>();
         services.AddSingleton<OwnerNotices>();
+        services.AddSingleton<IConnectorSignInNotices, ConnectorSignInNotices>();
 
         // Notices from the operator and connected apps for members' notification trays
         services.AddSingleton<IExternalNotificationLedger, ExternalNotificationLedger>();
@@ -576,8 +584,9 @@ public static class ServiceRegistrationExtensions
             {
                 options.AddPolicy(
                     policy,
-                    context =>
-                        RateLimitPartition.GetFixedWindowLimiter(
+                    context => policy == OAuthTokenRateLimitPolicy && RefreshRequestLimitMiddleware.HasCounted(context)
+                        ? RateLimitPartition.GetNoLimiter(nameof(RefreshRequestLimiter))
+                        : RateLimitPartition.GetFixedWindowLimiter(
                             partitionKey: partitionKeys[policy](context),
                             factory: _ => new FixedWindowRateLimiterOptions
                             {
@@ -632,6 +641,7 @@ public static class ServiceRegistrationExtensions
                 context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter) ? retryAfter : null,
                 ct));
         });
+        services.AddSingleton<RefreshRequestLimiter>();
         services.AddSingleton<DelegatedConnectorSyncLimiter>();
         services.AddSingleton<GuestActivationLimiter>();
         services.AddSingleton<TeamCreationLimiter>();
@@ -1178,6 +1188,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<RetireInvalidTreatmentsJob>();
         services.AddScheduledJob<RetireGlookoGraphCarbsJob>();
         services.AddScheduledJob<RepairBatchCorrelationIdsJob>();
+        services.AddScheduledJob<RepairDoubledMealsJob>();
         services.AddScheduledJob<AapsIcfgInsulinRepairJob>();
         services.AddScheduledJob<LegacyIdCaseBackfillJob>();
         // Stryker disable once Statement : registration is read by the Postgres integration ScheduledJobRegistrationTests, which Stryker.NET does not run
@@ -1198,6 +1209,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<AapsScheduledRateBackfillJob>();
         services.AddScheduledJob<RefoldCutShortPumpModeSpansJob>();
         services.AddScheduledJob<RefoldOverlappingPumpSuspensionsJob>();
+        services.AddScheduledJob<SettleSitePlacementsJob>();
         services.AddScheduledJob<RefoldCareLinkPumpClockSpansJob>();
         services.AddScheduledJob<BackfillAapsPumpModesJob>();
         services.AddScheduledJob<RemoveUnsupportedPumpSuspensionsJob>();
@@ -1271,6 +1283,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<INotificationV1Service, NotificationV1Service>();
         services.AddSingleton<LegacyAlarmSnoozeStore>();
         services.AddSingleton<HeldAlarms>();
+        services.AddSingleton<OverlayAlarmState>();
         services.AddSingleton<LegacyNotificationStore>();
         services.AddScoped<IApnsClientFactory, ApnsClientFactory>();
         services.AddHttpClient(
@@ -1304,6 +1317,9 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<
             Nocturne.Core.Contracts.ClientDevices.IClientDeviceService,
             Nocturne.API.Services.ClientDevices.ClientDeviceService>();
+
+        services.Configure<AppPushOptions>(configuration.GetSection(AppPushOptions.SectionName));
+        services.AddScoped<Nocturne.API.Services.AppPush.AppPushTokens>();
 
         // Notification action handlers (scoped -- they may depend on scoped services)
         services.AddScoped<INotificationActionHandler, MealMatchActionHandler>();
@@ -1485,6 +1501,8 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IConnectorCursorResetService, ConnectorCursorResetService>();
         services.AddScoped<MutationAuditHorizon>();
         services.AddScoped<TandemRedate>();
+        services.TryAddScoped<ConnectorConfigurationLoader<GlookoConnectorConfiguration>>();
+        services.AddScoped<IGlookoModeChange, GlookoModeChange>();
         services.AddScoped<TandemSnapshotDedupe>();
         // One process-wide gate shared by every connector caller, so a manual sync and the
         // scheduled poller agree on which (tenant, connector) keys are in flight.

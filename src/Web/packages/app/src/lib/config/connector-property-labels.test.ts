@@ -51,9 +51,15 @@ describe("getPropertyMeta", () => {
   it("says when the LibreLinkUp form needs a patient ID", () => {
     expect(getPropertyMeta("patientId", "LibreLinkUp")).toMatchObject({
       label: "Patient ID (optional)",
-      description: expect.stringContaining("data of more than one person"),
+      description: expect.stringMatching(/data of more than one person, select Show people/),
     });
     expect(getPropertyMeta("patientId", "dexcom")).toEqual(getPropertyMeta("patientId"));
+  });
+
+  it("says who can give the CareLink username of a followed person", () => {
+    expect(getPropertyMeta("patientId", "carelink").description).toMatch(
+      /enter the CareLink username.*That person can give you the username/
+    );
   });
 
   it("says on the Nightscout form alone what an access token is for", () => {
