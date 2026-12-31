@@ -86,7 +86,7 @@ const all = everyStep().map(({ step, chapter }) => ({
 }));
 const actionsOf = ({ action, ways = [], fixes, stops = [] }: StepText) => [
   ...(action ? [action] : []),
-  ...ways.map((way) => way.action),
+  ...ways.flatMap((way) => way.action ?? []),
   ...[...fixes, ...stops.flatMap((stop) => stop.fixes)].flatMap((fix) => fix.action ?? []),
 ];
 
@@ -109,6 +109,7 @@ describe("every step", () => {
 
   it("opens a screen that is in the list, or a page of the docs that is there", () => {
     const docs = (href: string) =>
+      href === "https://hacs.xyz" ||
       [".svx", "/index.svx", "/+page.svelte"]
         .map((end) => `${end.startsWith("/+") ? "routes" : "content"}${href.split("#")[0]}${end}`)
         .some((file) => existsSync(resolve(src, file)));
@@ -242,9 +243,15 @@ it("sets LoopFollow up on its own phone, with a token that can only read", () =>
   }).chapters.find(({ id }) => id === "followers")!;
   expect(steps.map(({ kind }) => kind)).toEqual(["create-read-token", "enter-site-in-app"]);
   const [token, enter] = steps.map((step) => stepText(step, "followers", SELF));
-  for (const row of ["Blood glucose", "Treatments", "Device status", "Therapy settings"])
-    expect(token.body.join(" ")).toContain(`${row} to Read`);
-  expect(token.body.join(" ")).not.toMatch(/All permissions|Full access|write/);
+  expect(token.access?.rows.map(({ permission, level }) => `${permission}: ${level}`)).toEqual([
+    "Blood glucose: Read",
+    "Treatments: Read",
+    "Device status: Read",
+    "Therapy settings: Read",
+  ]);
+  expect(JSON.stringify([token.body, token.access])).not.toMatch(
+    /All permissions|Full access|write/
+  );
   expect(enter.device).toBe("viewer");
 });
 
@@ -557,4 +564,46 @@ it("has a label for each need and limit of a product", () => {
     for (const limit of limits) expect(limitText(limit)).not.toBe("");
   }
   expect(stepProduct({ id: "x", kind: "open-site" }).name).toBe("Nocturne");
+});
+
+it("says where xDrip4iOS and Zukka have the settings, in their own words", () => {
+  const body = (step: PlanStep) => stepText(step, "glucose", SELF).body.join(" ");
+  const [zukka, xdrip4ios, loop] = (["zukka", "xdrip4ios", "loop"] as const).map((product) =>
+    body({ id: "", kind: "enter-site-in-app", product })
+  );
+  for (const words of ["Sharing and Services", "Upload to Nightscout"]) {
+    expect(zukka).toContain(words);
+    expect(xdrip4ios).toContain(words);
+    expect(loop).not.toContain(words);
+  }
+  // An app that only follows must not send the readings back.
+  const follows = { id: "", kind: "enter-site-in-app", followerApp: "xdrip4ios" } as const;
+  expect(body(follows)).not.toContain("Upload to Nightscout");
+});
+
+it("says that nobody checked CareLink without a phone, and does not let the person wait", () => {
+  const step = (kind: "prepare" | "check-active"): PlanStep => ({
+    id: "",
+    kind,
+    product: "carelink",
+    need: kind === "prepare" ? "carelink-account" : undefined,
+  });
+  for (const reader of [{ phone: "none" }, { noApp: true }] as const) {
+    for (const kind of ["prepare", "check-active"] as const) {
+      const { body } = stepText(step(kind), "insulin", { ...SELF, ...reader });
+      expect(body.join(" "), kind).toContain("Nobody checked yet");
+    }
+    const { fixes } = stepText(step("check-active"), "insulin", { ...SELF, ...reader });
+    expect(JSON.stringify(fixes)).toContain("do not wait");
+  }
+  const { body } = stepText(step("check-active"), "insulin", SELF);
+  expect(body.join(" ")).not.toContain("Nobody checked yet");
+});
+
+it("opens the site on the phone of a person, also when no phone shows the glucose", () => {
+  expect(deviceText("viewer", { ...SELF, phone: "none" })).toBe("On your phone");
+  for (const phone of ["iphone", "android", undefined] as const) {
+    expect(deviceText("viewer", { ...SELF, phone })).toBe("On the phone that shows the glucose");
+  }
+  expect(deviceText("viewer", { ...SELF, phone: "none" }, "Prelude")).toContain("Prelude");
 });

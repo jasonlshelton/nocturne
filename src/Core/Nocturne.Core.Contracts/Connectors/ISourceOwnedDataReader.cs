@@ -16,6 +16,13 @@ public interface ISourceOwnedDataReader
     Task<IReadOnlyList<GlucoseDeviceStats>> GlucoseDevicesAsync(
         DateTime windowStart, DateTime last24Hours, CancellationToken ct);
 
+    /// <summary>
+    /// The label of the token that last sent sensor glucose from <paramref name="windowStart"/> on, for each of
+    /// <paramref name="devices"/> that a labelled token sent any of.
+    /// </summary>
+    Task<IReadOnlyList<DeviceTokenLabel>> GlucoseTokenLabelsAsync(
+        IReadOnlyCollection<string> devices, DateTime windowStart, CancellationToken ct);
+
     /// <summary>APS snapshots from <paramref name="windowStart"/> on, by non-empty <c>Device</c>.</summary>
     Task<IReadOnlyList<ApsDeviceLastSeen>> ApsSnapshotDevicesAsync(DateTime windowStart, CancellationToken ct);
 
@@ -35,6 +42,14 @@ public interface ISourceOwnedDataReader
     /// </summary>
     Task<IReadOnlyList<WriterBucket>> WriterBucketsAsync(
         DateTime windowStart, DateTime last24Hours, bool shownOnly, CancellationToken ct);
+
+    /// <summary>
+    /// The last <paramref name="limit"/> records of each type from <paramref name="origin"/>, by when they were stored
+    /// and not by when they happened. It covers those stored from <paramref name="arrivedSince"/> on, with the
+    /// ones the app hides, and leaves out a type that has none.
+    /// </summary>
+    Task<IReadOnlyList<ArrivedRecords>> LatestArrivalsAsync(
+        RecordOrigin origin, ReadableRecords readable, DateTime arrivedSince, int limit, CancellationToken ct);
 
     /// <summary>
     /// Both origin handles of every row a connection is listed by, and the source of every food log entry,

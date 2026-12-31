@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { SyncPhase } from "#lib/api/index.js";
   import { getStatus as getConnectorStatuses } from "#lib/api/generated/connectorStatus.generated.remote.js";
   import { getGoogleHealth } from "#lib/api/generated/googleHealths.generated.remote.js";
@@ -9,6 +10,7 @@
     getConnectorCapabilities,
     triggerConnectorSync,
   } from "#lib/api/generated/services.generated.remote.js";
+  import { held } from "#lib/api/held-query.svelte.js";
   import {
     ConnectionKind,
     ConnectionStatus,
@@ -192,7 +194,9 @@
       : null
   );
   const selectedConnectorCapabilities = $derived(
-    selectedConnectorId ? (getConnectorCapabilities(selectedConnectorId).current ?? null) : null
+    selectedConnectorId
+      ? (held(getConnectorCapabilities(selectedConnectorId)).current ?? null)
+      : null
   );
   const selectedConnectorStatus = $derived.by<ConnectorStatusWithDescription | null>(() => {
     if (!selectedConnectorId) return null;
@@ -354,9 +358,7 @@
     showSetupDialog = true;
   }
 
-  // replaceState leaves page.url as it was, and each later reload of the page data makes a new one
-  // from it. The address shown is page.shallow.url.
-  const address = $derived(page.shallow?.url ?? page.url);
+  const address = $derived(shownAddress());
 
   /** Drops parameters from the address, so a reload or Back does not follow the link again. */
   function dropParams(...names: string[]) {
@@ -693,9 +695,8 @@
                 {#each
                   otherSources as stream (`${stream.key}|${stream.dataSource ?? ""}|${stream.device ?? ""}`)
                 }
-                  {@const canDelete = canManage && stream.canDelete === true}
                   <li>
-                    <Item variant="row" onclick={canDelete ? () => openStream(stream) : undefined}>
+                    <Item variant="row" onclick={() => openStream(stream)}>
                       <span
                         class="flex size-8 shrink-0 items-center justify-center"
                         aria-hidden="true"
@@ -721,12 +722,10 @@
                           </span>
                         {/if}
                       </span>
-                      {#if canDelete}
-                        <ChevronRight
-                          class="size-4 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                      {/if}
+                      <ChevronRight
+                        class="size-4 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
                     </Item>
                   </li>
                 {/each}

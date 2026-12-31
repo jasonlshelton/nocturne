@@ -43,7 +43,7 @@ export type NeedId =
   | "myfitnesspal-account"
   | "google-account"
   | "oura-export"
-  | "home-assistant-hacs"
+  | "home-assistant"
   | "amazon-developer"
   | "webhook-receiver"
   | "chat-account"
@@ -237,9 +237,14 @@ const CONNECTORS = {
     lastChecked: CHECKED,
   },
   homeassistant: {
-    searchTerms: ["HA", "HACS", "smart home"],
-    needs: ["home-assistant-hacs"],
-    steps: ["add-connector"],
+    searchTerms: ["HA", "HACS", "Marketplace", "smart home"],
+    needs: ["home-assistant"],
+    steps: [
+      "add-home-assistant-repository",
+      "install-in-home-assistant",
+      "connect-home-assistant",
+      "check-home-assistant",
+    ],
     links: [START],
     support: "supported",
     direction: "both",
@@ -297,6 +302,13 @@ const UPLOADERS = {
     links: [START],
     support: "supported",
     lastChecked: CHECKED,
+  },
+  zukka: {
+    searchTerms: ["xDrip for iOS", "xDrip4iOS", "xdripswift"],
+    steps: SEND,
+    links: [START],
+    support: "supported",
+    lastChecked: "2026-12-30",
   },
   juggluco: {
     searchTerms: [],
@@ -700,6 +712,11 @@ export function product(id: ProductId): Product {
   return byId.get(id)!;
 }
 
+/** The apps that read a sensor and send its glucose. */
+export const SENSOR_APPS: readonly ProductId[] = UPLOADER_SOURCES.filter(
+  ({ category }) => category === "Cgm"
+).map(({ id }) => id);
+
 /** The phone that an app is for, when it is for one kind only. */
 export function onlyPhone(id: ProductId): "iphone" | "android" | undefined {
   const { platforms } = product(id);
@@ -757,6 +774,12 @@ export const SENSOR_ACCOUNT = {
   "eversense-e3": "eversense",
   "eversense-365": "eversense",
 } as const satisfies Record<SensorId, ConnectorId | null>;
+
+/**
+ * The accounts that get the readings only from an app on a phone. Nobody checked CareLink, so it is
+ * not in the list.
+ */
+export const PHONE_ACCOUNTS: readonly ProductId[] = ["dexcom", "librelinkup", "eversense"];
 
 export const AUTOMATION_ACCOUNT = {
   SmartAdjust: "glooko",

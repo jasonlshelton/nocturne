@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
@@ -109,6 +110,26 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<DeviceTokenLabel>> GlucoseTokenLabelsAsync(
+        IReadOnlyCollection<string> devices, DateTime windowStart, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var labels = await db.SensorGlucose
+            .Where(e => e.Timestamp >= windowStart && e.Device != null && devices.Contains(e.Device))
+            .Join(
+                db.OAuthGrants.Where(g => g.GrantType == OAuthGrantTypes.Direct && g.Label != null),
+                e => e.WriterGrantId, g => g.Id, (e, g) => new { e.Device, g.Label, e.Timestamp })
+            .GroupBy(e => new { e.Device, e.Label })
+            .Select(g => new { g.Key.Device, g.Key.Label, Latest = g.Max(e => e.Timestamp) })
+            .ToListAsync(ct);
+
+        return labels
+            .GroupBy(l => l.Device!)
+            .Select(g => new DeviceTokenLabel(g.Key, g.MaxBy(l => l.Latest)!.Label!))
+            .ToList();
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<IReadOnlyList<ApsDeviceLastSeen>> ApsSnapshotDevicesAsync(
         DateTime windowStart, CancellationToken ct)
     {
@@ -150,6 +171,23 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         foreach (var table in V4RecordTables.Attributed)
             buckets.AddRange(await table.WriterBucketsAsync(db, windowStart, last24Hours, shownOnly, ct));
         return buckets;
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<ArrivedRecords>> LatestArrivalsAsync(
+        RecordOrigin origin, ReadableRecords readable, DateTime arrivedSince, int limit, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
+        var arrivals = new List<ArrivedRecords>();
+        foreach (var table in V4RecordTables.Arrivals.Where(t => readable.Models.Contains(t.Model)))
+        {
+            var records = await table.LatestArrivalsAsync(db, origin, readable, arrivedSince, limit, ct);
+            if (records.Count > 0)
+                arrivals.Add(new ArrivedRecords(table.Model, records));
+        }
+
+        return arrivals;
     }
 
     /// <inheritdoc/>
