@@ -9,28 +9,9 @@ namespace Nocturne.API.Tests.Integration;
 /// An upload v1 serves as two treatments, a dose and the temp basal or the other event it was sent as, is one document at
 /// Nightscout. Whatever changes either, Nightscout holds the insulin and the carbs Nocturne serves, once.
 /// </summary>
-public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNightscout>
+public abstract partial class WriteBackUploadedTreatmentsNightscoutIntegrationTests<TNightscout>
 {
-    private const string TempBasal = TreatmentTypes.TempBasal;
-    private const string TempBasals = "insulin/temp-basals";
     private const string BgChecks = "observations/bg-checks";
-
-    private JsonObject SentWithDose(string eventType, double insulin, double? carbs) => And(Dated(_at), d =>
-    {
-        d["_id"] = "6a1f0000000000000000d002";
-        d["eventType"] = eventType;
-        d["insulin"] = insulin;
-        d["carbs"] = carbs;
-        d["notes"] = "synthetic text";
-        d["duration"] = 30;
-        if (eventType == TempBasal)
-            (d["absolute"], d["rate"], d["temp"]) = (1.2, 1.2, "absolute");
-        if (eventType == TreatmentTypes.BgCheck)
-            (d["glucose"], d["glucoseType"], d["units"]) = (120, "Finger", "mg/dl");
-    });
-
-    private Task UploadWithDoseAsync(string eventType, double insulin, double? carbs) => SendAsync(
-        AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(SentWithDose(eventType, insulin, carbs)));
 
     /// <summary>What an app or a person changes of the upload, and the event type and doses that are left of it.</summary>
     public static TheoryData<string, string, string?, double, double> ChangesOfAnUploadWithADose() => new()
@@ -193,6 +174,35 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         static (double, double) Total(List<JsonObject> treatments) =>
             (treatments.Sum(t => DoseOf(t).Insulin), treatments.Sum(t => DoseOf(t).Carbs));
+    }
+
+    /// <summary>
+    /// The document keeps the carbs, so it is written again without the insulin. A pull before that reads the insulin.
+    /// </summary>
+    [Theory]
+    [InlineData(TreatmentTypes.Exercise, "bolus")]
+    [InlineData(TreatmentTypes.Exercise, "upload")]
+    [InlineData(TempBasal, "upload")]
+    public async Task ABolusDeletedFromAnUpload_WhileNightscoutIsSlow_LeavesItsDocument(string eventType, string held)
+    {
+        await WriteUpstreamAsync(Treatments, held == "upload"
+            ? Without(SentWithDose(eventType, 2, 24), "_id")
+            : And(Dated(_at), d => (d["eventType"], d["insulin"]) = (TreatmentTypes.CorrectionBolus, 2)));
+        await SyncAsync();
+        await UploadWithDoseAsync(eventType, 2, 24);
+
+        await HoldingTheSendAsync(
+            () => ChangeUploadWithDoseAsync(eventType, "bolus deleted"),
+            async () =>
+            {
+                await SyncAsync();
+                (await HeldAsync()).Should().Equal((2, 24));
+            });
+
+        (await HeldAsync()).Should().Equal((0, 24));
+        await SyncAsync();
+        (await HeldAsync()).Should().Equal((0, 24));
+        (await StoredAsync(Treatments)).Sum(d => DoseOf(d).Insulin).Should().Be(0);
     }
 
     /// <summary>

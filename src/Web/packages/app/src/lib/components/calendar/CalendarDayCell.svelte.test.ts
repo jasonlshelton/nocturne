@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { page as pageState } from "$app/state";
+import { markedBy } from "#lib/test-utils/forced-colors.js";
 import type { PunchCardDay } from "#lib/api/index.js";
 import CalendarDayCellHarness from "./CalendarDayCellHarness.test.svelte";
 
@@ -17,7 +18,8 @@ async function renderCell(
   showTirPercent: boolean,
   viewMode: "tir" | "profile" = "tir",
   handleDayClick: (day: PunchCardDay) => void = noop,
-  treatmentsWithheld = false
+  treatmentsWithheld = false,
+  opens: "review" | "readings" | undefined = "review"
 ) {
   return render(CalendarDayCellHarness, {
     day,
@@ -31,6 +33,7 @@ async function renderCell(
     units: "mg/dl",
     unitLabel: "mg/dL",
     treatmentsWithheld,
+    opens,
     handleDayClick,
     getDefinition: () => undefined,
     getTrackerLevel: () => "none" as const,
@@ -327,5 +330,72 @@ describe("CalendarDayCell insulin and carbs", () => {
       .element(page.getByText("Not available with your access: carbs, bolus, basal"))
       .toBeVisible();
     expect(page.getByText(/^0g$|^0\.0U$|Carbs:|Bolus:|Basal:/).elements()).toHaveLength(0);
+  });
+});
+
+describe("CalendarDayCell report", () => {
+  const entries = [
+    { mills: 1749513600000, mgdl: 120 },
+    { mills: 1749520800000, mgdl: 140 },
+  ];
+  const excludedDay = { ...dayWithData(0), totalReadings: 0, hasOnlyExcludedReadings: true };
+  const cells = [
+    { name: "a bar", day: dayWithData(70), view: "tir", tip: "Avg glucose:" },
+    {
+      name: "a glucose line",
+      day: { ...dayWithData(70), entries },
+      view: "profile",
+      tip: "Avg glucose:",
+    },
+    { name: "a day not used", day: excludedDay, view: "tir", tip: "Tuesday, Jun 10" },
+  ] as const;
+
+  describe.each(cells)("on $name", ({ day, view, tip }) => {
+    const show = async (opens: "review" | "readings" | undefined, onclick = noop as () => void) => {
+      // The default would stand in for an undefined argument.
+      const { container, rerender } = await renderCell(day, false, view, onclick);
+      await rerender({ opens });
+      await expect
+        .poll(() => container.querySelectorAll("button").length)
+        .toBe(opens === undefined ? 0 : 1);
+      const target = container.querySelector("[data-tooltip-trigger]");
+      await userEvent.hover(target!);
+      await expect.element(page.getByText(tip).last()).toBeVisible();
+      return container;
+    };
+
+    it.each([
+      ["review", "Select to view full day report"],
+      ["readings", "Select to view the readings of this day"],
+    ] as const)("says that a click opens the %s", async (opens, hint) => {
+      const onclick = vi.fn();
+      const container = await show(opens, onclick);
+
+      await expect.element(page.getByText(/^Select to view/)).toMatchTextContent(hint);
+      container.querySelector("button")!.click();
+      expect(onclick).toHaveBeenCalledOnce();
+    });
+
+    it("is no button when the viewer may open no report", async () => {
+      await show(undefined);
+
+      expect(page.getByText(/Select to view|Open the report/).elements()).toHaveLength(0);
+    });
+  });
+
+  it("marks today, with forced colors", async () => {
+    vi.setSystemTime(new Date(2025, 5, 20, 12));
+    try {
+      const { container, rerender } = await renderCell(dayWithData(70), true);
+      const cell = () => container.querySelector(".min-h-20")!;
+      const marked = await markedBy(cell(), async () => {
+        vi.setSystemTime(new Date(2025, 5, 10, 12));
+        await rerender({ day: dayWithData(70) });
+      });
+
+      expect(marked).toBeGreaterThan(0.5);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

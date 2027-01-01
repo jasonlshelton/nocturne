@@ -4,7 +4,7 @@ import type { HTMLAnchorAttributes, HTMLButtonAttributes } from "svelte/elements
 import { type VariantProps, tv } from "tailwind-variants";
 
 export const buttonVariants = tv({
-  base: "focus-visible:border-ring focus-visible:ring-ring aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium outline-none transition-all focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  base: "aria-pressed:system-mark aria-[current=page]:system-mark aria-[current=true]:system-mark focus-visible:border-ring focus-visible:ring-ring aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium focus-visible:outline-hidden transition-all focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
   variants: {
     variant: {
       default: "bg-primary text-primary-foreground shadow-xs hover:bg-primary/90",
@@ -39,7 +39,7 @@ export const buttonVariants = tv({
         "text-muted-foreground hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50 border border-dashed",
       // An option in a menu that is not a DropdownMenu, e.g. an editor's bubble or slash menu;
       // data-highlighted marks the keyboard-selected one. Pair with size="menu".
-      menu: "hover:bg-accent hover:text-accent-foreground data-highlighted:bg-accent data-highlighted:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground",
+      menu: "hover:bg-accent hover:text-accent-foreground data-highlighted:bg-accent data-highlighted:text-accent-foreground data-highlighted:drop-mark [&_svg:not([class*='text-'])]:text-muted-foreground",
       // Over a full-screen display whose background the theme does not own, e.g. a clock face.
       overlay: "text-white/80 hover:bg-white/10 hover:text-white",
       // On a coloured surface, in its text colour, e.g. the menu button on the glucose field.

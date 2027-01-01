@@ -29,7 +29,6 @@
   import AidSystemUseCard from "#lib/components/reports/AidSystemUseCard.svelte";
   import { TextureSwatch } from "@nocturne/charts/print";
   import { bgPatternClass } from "@nocturne/charts/core";
-  import { getAll as getSensorGlucose } from "#lib/api/generated/sensorGlucoses.generated.remote.js";
   import { getActiveSchedules } from "#lib/api/generated/profiles.generated.remote.js";
   import {
     getAidSystemMetrics,
@@ -41,7 +40,6 @@
   import {
     bgLabel,
     formatMediumDateTime,
-    formatNumber,
     formatNumericDate,
     typedPercent,
     wholePercent,
@@ -59,7 +57,6 @@
 
   const sent = documentAnswers();
   const reads = {
-    sensorGlucose: sent.over("getSensorGlucose", getSensorGlucose),
     hourlyInsulinDelivery: sent.over("getHourlyInsulinDelivery", getHourlyInsulinDelivery),
     insulinDeliveryStatistics: sent.over(
       "getInsulinDeliveryStatistics",
@@ -77,15 +74,6 @@
       readOverReportRange(
         reportsParams.dateRangeInput,
         ({ startDate, endDate }) => {
-          // The page shows how many readings the window holds, not the readings, so one row and
-          // the total stand in for them.
-          const readings = reads.sensorGlucose({
-            from: startDate,
-            to: endDate,
-            limit: 1,
-            offset: 0,
-            includeTotal: true,
-          });
           const hourlyDelivery = reads.hourlyInsulinDelivery({ startDate, endDate });
           const insulinDeliveryStats = reads.insulinDeliveryStatistics({ startDate, endDate });
           // Therapy settings need therapy.read; without it the report renders with no basal
@@ -97,7 +85,6 @@
           const rangeAnalytics = reads.rangeAnalytics({ startDate, endDate });
           const aidSystemMetrics = reads.aidSystemMetrics({ startDate, endDate });
           const figures = [
-            readings,
             hourlyDelivery,
             insulinDeliveryStats,
             activeSchedules,
@@ -105,7 +92,6 @@
             aidSystemMetrics,
           ];
           return allOf(figures, () => ({
-            readings: readings.current,
             hourlyDelivery: hourlyDelivery.current,
             insulinDeliveryStats: insulinDeliveryStats.current,
             activeSchedules: activeSchedules.current,
@@ -122,7 +108,6 @@
   );
 
   const data = $derived({
-    readingCount: reportsResource.current?.readings?.pagination?.total ?? 0,
     hourlyBolusCounts: reportsResource.current?.hourlyDelivery?.hours ?? [],
     hourlyTimeZoneUnavailableReason:
       reportsResource.current?.hourlyDelivery?.timeZoneUnavailableReason,
@@ -136,12 +121,12 @@
   });
 
   // Derived values from data
-  const readingCount = $derived(data.readingCount);
   const nothingRecorded = $derived(data.insulinDeliveryStats?.nothingRecorded ?? false);
   const insulinStats = $derived(nothingRecorded ? undefined : data.insulinDeliveryStats);
   const analysis = $derived(data.analysis);
   const aidMetrics = $derived(data.aidSystemMetrics);
   const stats = $derived(analysis?.basicStats ?? {});
+  const readingCount = $derived(stats.count ?? 0);
   const variability = $derived(analysis?.glycemicVariability ?? {});
   const lastUpdated = $derived(reportsResource.current?.dateRange?.lastUpdated);
   const startDate = $derived(reportsResource.date.from);
@@ -166,7 +151,7 @@
         <span class="text-muted-foreground/50 print:hidden">•</span>
         <span class="print:hidden">{plural(dayCount, ["# day", "# days"])}</span>
         <span class="text-muted-foreground/50 print:hidden">•</span>
-        <span>{formatNumber(readingCount)} readings</span>
+        <span>{plural(readingCount, ["# reading", "# readings"])}</span>
       </div>
     </div>
 
@@ -241,15 +226,15 @@
               </span>
             </div>
             {#if basalPct != null && bolusPct != null}
-              <div class="flex h-4 rounded-full overflow-hidden">
+              <div class="flex h-4 rounded-full overflow-hidden forced-colors:border">
                 <div
-                  class="w-(--share) bg-basal {bgPatternClass(
+                  class="w-(--share) bg-basal color-key {bgPatternClass(
                     'insulin-scheduled-basal'
                   )} transition-all"
                   style:--share="{basalPct}%"
                 ></div>
                 <div
-                  class="w-(--share) bg-insulin-bolus {bgPatternClass(
+                  class="w-(--share) bg-insulin-bolus color-key {bgPatternClass(
                     'insulin-bolus'
                   )} transition-all"
                   style:--share="{bolusPct}%"

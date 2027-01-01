@@ -667,6 +667,29 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    /// <remarks>Read past the history clamp of the writer, who names the rows.</remarks>
+    public async Task<IReadOnlySet<Guid>> GetRowsInTheirDocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        if (rowIds.Count == 0)
+            return new HashSet<Guid>();
+
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.WriteWithHistoryClampLiftedAsync(InTheirDocumentAsync, ct);
+
+        async Task<IReadOnlySet<Guid>> InTheirDocumentAsync(CancellationToken token)
+        {
+            var own = (await KeptSendsAsync(db, [.. rowIds], deleted: false, byPerson: null, token))
+                .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).ToList();
+            var forms = LegacyIdCase.LookupForms(own.Select(send => send.LegacyId).OfType<string>());
+            var withoutThem = new HashSet<string?>();
+            foreach (var table in DecomposedTreatmentTables.All)
+                withoutThem.UnionWith((await table.KeptSendsUnderAsync(db, forms, token)).Where(send => send.IsOfThisHalfAlone).Select(send => LegacyIdCase.Stored(send.LegacyId)));
+            return own.Where(send => send.IsOfThisHalfAlone || send.LegacyId is null || !withoutThem.Contains(LegacyIdCase.Stored(send.LegacyId)))
+                .Select(send => send.Id).ToHashSet();
+        }
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
         SentDeletedRowsAsync(rowIds, _ => true, ct);
 
@@ -981,6 +1004,25 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         return await db.WriteWithHistoryClampLiftedAsync(token => OnlyTheirDocumentHoldsAsync(db, [.. rowIds], token), ct);
     }
 
+    /// <inheritdoc/>
+    public async Task<IReadOnlySet<Guid>> GetRowsWithASentCopyAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        if (rowIds.Count == 0)
+            return new HashSet<Guid>();
+
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.WriteWithHistoryClampLiftedAsync<IReadOnlySet<Guid>>(
+            async token =>
+            {
+                var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, [.. rowIds], token);
+                var sent = (await KeptSendsAsync(db, [.. links.Select(l => l.RecordId).Union(rowIds)], deleted: false, byPerson: null, token))
+                    .Where(send => WriteBackFingerprint.SendAccepted(send.Kept)).Select(send => send.Id).ToHashSet();
+                var groups = links.Where(l => sent.Contains(l.RecordId)).Select(l => l.CanonicalId).ToHashSet();
+                return rowIds.Where(id => sent.Contains(id) || links.Any(l => l.RecordId == id && groups.Contains(l.CanonicalId))).ToHashSet();
+            },
+            ct);
+    }
+
     private static async Task<HashSet<Guid>> OnlyTheirDocumentHoldsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
     {
         var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, ct);
@@ -1070,6 +1112,98 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         return await db.WriteWithHistoryClampLiftedAsync(
             async token => await DuplicateGroupServing.CopyLegacyIdAsync(db, recordId, DataSources.NightscoutConnector, token)
                 ?? (await StayedKeysAsync(db, [recordId], token, leftBehind: false)).GetValueOrDefault(recordId),
+            ct);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Read past the history clamp of the writer, who is told nothing of the copies.</remarks>
+    public async Task<IReadOnlyList<CopyBehindAConnectors>> GetCopiesBehindConnectorsAsync(
+        IReadOnlyCollection<Guid> rowIds, bool withTheirMeals = false, CancellationToken ct = default)
+    {
+        if (rowIds.Count == 0)
+            return [];
+
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.WriteWithHistoryClampLiftedAsync<IReadOnlyList<CopyBehindAConnectors>>(
+            async token =>
+            {
+                Guid[] ids = [.. rowIds];
+                if (withTheirMeals)
+                {
+                    var halves = db.Boluses.Select(b => new { b.Id, b.CorrelationId }).Concat(db.CarbIntakes.Select(c => new { c.Id, c.CorrelationId }));
+                    var meals = halves.Where(half => ids.Contains(half.Id)).Select(half => half.CorrelationId);
+                    ids = [.. ids.Union(await halves.Where(half => half.CorrelationId != null && meals.Contains(half.CorrelationId)).Select(half => half.Id).ToListAsync(token))];
+                }
+
+                var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, [RecordType.Bolus, RecordType.CarbIntake], ids, token);
+                if (links.Count == 0)
+                    return [];
+
+                var live = await LiveAmongAsync(db, links, token);
+                var sends = (await KeptSendsAsync(db, [.. live], deleted: false, byPerson: null, token)).ToLookup(send => send.Id, send => send.Kept);
+                var stayed = await StayedKeysAsync(db, [.. live], token, leftBehind: false);
+                return
+                [
+                    .. from @group in links.Where(link => live.Contains(link.RecordId)).GroupBy(link => link.CanonicalId)
+                    where !@group.Any(IsPulled)
+                    from shown in @group
+                    where shown.IsPrimary && DataSources.IsConnector(shown.DataSource)
+                        && !stayed.ContainsKey(shown.RecordId) && !sends[shown.RecordId].Any(WriteBackFingerprint.OwnSendAccepted)
+                    from copy in @group
+                    where !DataSources.IsConnector(copy.DataSource)
+                    select new CopyBehindAConnectors(shown.RecordId, copy.RecordId, sends[copy.RecordId].Any(WriteBackFingerprint.SendAccepted)),
+                ];
+            },
+            ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> GetLegacyIdAsync(Guid rowId, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.WriteWithHistoryClampLiftedAsync(
+            async token =>
+            {
+                foreach (var table in DecomposedTreatmentTables.All)
+                {
+                    if (await table.IdsUnderAsync(db, [], [rowId], deleted: false, token) is [var (_, legacyId)])
+                        return legacyId;
+                }
+
+                return null;
+            },
+            ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<Guid>> GetCarbsOfMealAsync(Guid bolusId, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.WriteWithHistoryClampLiftedAsync<IReadOnlySet<Guid>>(
+            async token => (await db.CarbIntakes.AsNoTracking()
+                .Where(c => c.CorrelationId != null && db.Boluses.Any(b => b.Id == bolusId && b.CorrelationId == c.CorrelationId))
+                .Select(c => c.Id)
+                .ToListAsync(token)).ToHashSet(),
+            ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<Guid, Type>> GetLiveRowsUnderAsync(string key, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        string[] forms = [.. LegacyIdCase.LookupForms([key])];
+        return await db.WriteWithHistoryClampLiftedAsync<IReadOnlyDictionary<Guid, Type>>(
+            async token =>
+            {
+                var rows = new Dictionary<Guid, Type>();
+                foreach (var table in DecomposedTreatmentTables.All)
+                {
+                    foreach (var (id, _) in await table.IdsUnderAsync(db, forms, [], deleted: false, token))
+                        rows[id] = table.Model;
+                }
+
+                return rows;
+            },
             ct);
     }
 

@@ -922,6 +922,43 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         copies.Should().BeEquivalentTo(sent == "as the same dose" ? [left, left with { Of = again.Id, IsSentAgain = true, HadDocument = false }] : new[] { left });
     }
 
+    /// <summary>A pump's row was never sent, a carried one went in the document of another, and a deleted one has none to write.</summary>
+    [Fact]
+    public async Task Only_a_live_row_whose_own_document_upstream_accepted_has_one()
+    {
+        var own = BolusFrom("app", "app-1");
+        var carried = BolusFrom("loop", "loop-1", kept: WriteBackFingerprint.OnlyCarried + Sent);
+        var unsent = BolusFrom("pump", "pump-1", kept: null);
+        var deleted = BolusFrom("app", "app-2");
+        await StoreAsync(own, carried, unsent, deleted);
+        await DeleteAsync(deleted, byPerson: false);
+        await LinkAsync("bolus", own, carried);
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsInTheirDocumentAsync([own.Id, carried.Id, unsent.Id, deleted.Id]))
+            .Should().Equal(own.Id);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(Sent, true)]
+    [InlineData(Sent + " " + WriteBackFingerprint.UnsentHalf, false)]
+    public async Task A_dose_is_not_in_its_document_once_the_other_half_went_alone(string? ofCarbs, bool isIn)
+    {
+        var bolus = BolusFrom("app", "app-1");
+        var carbs = new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Timestamp = Now.UtcDateTime,
+            Carbs = 30,
+            LegacyId = "app-1",
+            DataSource = "app",
+            WriteBackSentFingerprint = ofCarbs,
+        };
+        await StoreAsync(bolus, carbs);
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsInTheirDocumentAsync([bolus.Id])).Contains(bolus.Id).Should().Be(isIn);
+    }
+
     [Fact]
     public async Task A_deleted_row_that_was_only_carried_was_sent_and_had_no_document()
     {
@@ -955,6 +992,103 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         }
 
         (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsOnlyTheirDocumentHoldsAsync([row.Id])).Contains(row.Id).Should().Be(alone);
+    }
+
+    [Theory]
+    [InlineData("nothing", false)]
+    [InlineData("a pump's own dose", false)]
+    [InlineData("the dose of an app that was sent", true)]
+    public async Task A_row_has_a_sent_copy(string beside, bool sent)
+    {
+        var row = BolusFrom("app", "app-1", kept: null);
+        var other = BolusFrom("other", "other-1", kept: beside == "the dose of an app that was sent" ? Sent : null);
+        await StoreAsync(row, other);
+        if (beside != "nothing")
+            await LinkAsync("bolus", row, other);
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsWithASentCopyAsync([row.Id])).Contains(row.Id).Should().Be(sent);
+    }
+
+    /// <param name="group">What is special in the duplicate group of the pump's dose and the app's.</param>
+    /// <param name="isSent">Whether the app's was sent; null when it is not one behind the pump's.</param>
+    [Theory]
+    [InlineData("nothing", true)]
+    [InlineData("the app's was not sent", false)]
+    [InlineData("the app's went in the document of its meal", true)]
+    [InlineData("the app's is shown", null)]
+    [InlineData("the pump's has a document", null)]
+    [InlineData("the app's is deleted", null)]
+    [InlineData("a pulled copy", null)]
+    public async Task A_dose_is_hidden_behind_a_connectors(string group, bool? isSent)
+    {
+        var pump = (BolusEntity)BolusFrom(DataSources.GlookoConnector, "pump-1", kept: group == "the pump's has a document" ? Sent : null);
+        var app = (BolusEntity)BolusFrom("app", "app-1", kept: group switch
+        {
+            "the app's was not sent" => null,
+            "the app's went in the document of its meal" => WriteBackFingerprint.OnlyCarried + Sent,
+            _ => Sent,
+        });
+        var third = (BolusEntity)BolusFrom(DataSources.NightscoutConnector, "pulled-1", kept: null);
+        await StoreAsync(pump, app, third);
+        await LinkAsync("bolus", [.. group == "the app's is shown" ? new[] { app, pump } : [pump, app], .. group == "a pulled copy" ? new[] { third } : []]);
+        await using (var db = Context())
+        {
+            foreach (var row in new[] { pump, app, third })
+                await db.LinkedRecords.Where(l => l.RecordId == row.Id).ExecuteUpdateAsync(u => u.SetProperty(l => l.DataSource, row.DataSource!));
+        }
+
+        if (group == "the app's is deleted")
+            await DeleteAsync(app, byPerson: true);
+
+        var copies = await new DecomposedTreatmentKeys(Contexts(), _time).GetCopiesBehindConnectorsAsync([app.Id]);
+
+        copies.Should().Equal(isSent is { } sent ? [new CopyBehindAConnectors(pump.Id, app.Id, sent)] : []);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_dose_of_a_meal_is_found_behind_a_connectors_by_the_other_half(bool withTheirMeals)
+    {
+        var meal = Guid.CreateVersion7();
+        var pump = (BolusEntity)BolusFrom(DataSources.GlookoConnector, "pump-1", kept: null);
+        var app = (BolusEntity)BolusFrom("app", "app-1");
+        app.CorrelationId = meal;
+        var carbs = new CarbIntakeEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, CorrelationId = meal };
+        await StoreAsync(pump, app, carbs);
+        await LinkAsync("bolus", pump, app);
+        await using (var db = Context())
+            await db.LinkedRecords.Where(l => l.RecordId == pump.Id).ExecuteUpdateAsync(u => u.SetProperty(l => l.DataSource, pump.DataSource!));
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetCopiesBehindConnectorsAsync([carbs.Id], withTheirMeals))
+            .Select(copy => copy.Copy).Should().Equal(withTheirMeals ? [app.Id] : []);
+    }
+
+    [Fact]
+    public async Task The_live_carbs_of_a_meal_are_those_of_its_group()
+    {
+        var (meal, other) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var bolus = new BolusEntity { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Insulin = 2, CorrelationId = meal };
+        CarbIntakeEntity Carbs(Guid? group) => new() { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, CorrelationId = group };
+        var (own, gone) = (Carbs(meal), Carbs(meal));
+        gone.DeletedAt = Now.UtcDateTime;
+        await StoreAsync(bolus, own, gone, Carbs(other), Carbs(null));
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetCarbsOfMealAsync(bolus.Id)).Should().Equal(own.Id);
+    }
+
+    [Fact]
+    public async Task The_live_rows_under_a_key_come_with_their_kind()
+    {
+        var (live, gone, elsewhere) = (BolusFrom("app", "app-1"), BolusFrom("app", "app-2"), BolusFrom("other", "app-3"));
+        await StoreAsync(live, gone, elsewhere);
+        await DeleteAsync(gone, byPerson: true);
+        var keys = new DecomposedTreatmentKeys(Contexts(), _time);
+
+        (await keys.GetLiveRowsUnderAsync("app-1")).Should().Equal(new Dictionary<Guid, Type> { [live.Id] = typeof(Core.Models.V4.Bolus) });
+        (await keys.GetLiveRowsUnderAsync("app-2")).Should().BeEmpty();
+        (await keys.GetLegacyIdAsync(live.Id)).Should().Be("app-1");
+        (await keys.GetLegacyIdAsync(gone.Id)).Should().BeNull();
     }
 
     [Fact]

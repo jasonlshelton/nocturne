@@ -99,6 +99,10 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Analytics/ShareClockReader.cs: ShareClockReader.ReadTimelineAsync",
         "src/API/Nocturne.API/Services/Analytics/ShareClockReader.cs: ShareClockReader.ReadZoneAsync",
 
+        // The scheduled rate that divides an extended bolus, so a share gets the basal and the bolus its owner does. It
+        // returns the rate at the starts asked for, and nothing else of the schedule.
+        "src/API/Nocturne.API/Services/Analytics/ExtendedBolusSchedule.cs: ExtendedBolusSchedule.RatesAtAsync",
+
         // Which source of steps or heart rate owns a day, which depends on the whole day, the zone and the settings. Each
         // returns when a source is hidden, or the name and the newest time of each source whose newest record the caller
         // sees too. Neither returns a record.
@@ -122,6 +126,8 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Alerts/AlertFactEvaluationScheduler.cs: AlertFactEvaluationScheduler.RunAsync",
         "src/API/Nocturne.API/Services/Alerts/WebhookFollowUps.cs: WebhookFollowUps.TellAsync",
         "src/API/Nocturne.API/Services/Auth/AccountLinkService.cs: RecoveryLinkRequests.RequestAsync",
+        "src/API/Nocturne.API/Services/Auth/RefusedKeys/RefusedKeyReporter.cs: RefusedKeyReporter.NameAsync",
+        "src/API/Nocturne.API/Services/Auth/RefusedKeys/RefusedKeyReporter.cs: RefusedKeyReporter.SendNoticeAsync",
         "src/API/Nocturne.API/Services/Auth/ShareLinkRotatedNotifier.cs: ShareLinkRotatedNotifier.NotifyAsync",
         "src/API/Nocturne.API/Services/Connectors/ConnectorSyncService.cs: ConnectorSyncService.RunAsync",
         "src/API/Nocturne.API/Services/Demo/DemoTenantService.cs: DemoTenantService.WriteGoalsAsync",

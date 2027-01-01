@@ -174,6 +174,12 @@ internal interface ITreatmentStore
     /// </summary>
     Task<UpstreamDocument> GetUpstreamDocumentAsync(Treatment written, CancellationToken ct = default);
 
+    /// <summary>
+    /// Whether the dose of one of <paramref name="rows"/>, or the other half of its meal, went upstream as a copy that reads
+    /// hide behind a connector's (<see cref="IWriteBackSentRecords.GetCopiesBehindConnectorsAsync"/>).
+    /// </summary>
+    Task<bool> AreInTheDocumentOfAHiddenCopyAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default);
+
     /// <inheritdoc cref="IV4ToLegacyProjectionService.GetServedCopiesAsync"/>
     Task<ServedCopies> ReadServedCopiesAsync(CopyWrite write, CancellationToken ct = default);
 
@@ -197,8 +203,17 @@ internal interface ITreatmentStore
     /// <see cref="TreatmentWriteMode.Upload"/> for the replace of a same-event upload, which claims as any upload.
     /// </param>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns>The updated <see cref="Treatment"/>, or <c>null</c> if not found.</returns>
-    Task<Treatment?> UpdateAsync(string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken ct = default);
+    /// <param name="kept">
+    /// Receives the category of the span stored under the id when the write left it as it is
+    /// (<see cref="Core.Contracts.Repositories.StateSpanUpsert.Kept"/>).
+    /// </param>
+    /// <returns>
+    /// The updated <see cref="Treatment"/>, or <c>null</c> if not found or nothing but the span <paramref name="kept"/>
+    /// names is stored for it.
+    /// </returns>
+    Task<Treatment?> UpdateAsync(
+        string id, Treatment treatment, TreatmentWriteMode mode, CancellationToken ct = default,
+        ICollection<StateSpanCategory>? kept = null);
 
     /// <summary>
     /// Deletes a treatment by ID, removing corresponding V4 decomposed records.

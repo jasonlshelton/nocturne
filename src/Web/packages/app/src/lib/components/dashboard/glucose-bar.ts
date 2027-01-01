@@ -1,8 +1,8 @@
 import type { ChartJoin } from "./chart-join.svelte.js";
 import {
-  atTop,
   BAR_PARTS,
   grownShare,
+  inCorner,
   movingParts,
   switchedParts,
   type BarPart,
@@ -26,6 +26,8 @@ interface Options {
   lane: HTMLElement;
   /** The box in it that holds the field and sticks. */
   stick: HTMLElement;
+  /** Has the height of what is pinned above the bar. */
+  above: HTMLElement;
   join: () => ChartJoin | undefined;
   /** Whether the screen is too low for the field, which is then the bar from the start. */
   short: () => boolean;
@@ -40,7 +42,7 @@ interface Options {
  *
  * Styles are set through the CSSOM only, which a content security policy allows.
  */
-export function followScroll({ lane, stick, join, short, reducedMotion }: Options) {
+export function followScroll({ lane, stick, above, join, short, reducedMotion }: Options) {
   const root = document.documentElement;
   const main = lane.closest("main") ?? document.body;
   let shape: FieldShape | null = null;
@@ -177,7 +179,7 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
 
     if (bar || hidden === 0) rest();
     else if (!still) draw(movingParts(shape!, hidden));
-    else draw(now.value ? valueInBar(shape!, hidden) : { leading: atTop(hidden) });
+    else draw(now.value ? valueInBar(shape!, hidden) : { leading: inCorner(shape!, hidden) });
     // The bar is laid out on the lower edge of the field, and this one is not there yet.
     const up = bar && !short() && hidden < range ? `translateY(${pixels(hidden - range)})` : "";
     face().style.transform = up;
@@ -221,6 +223,7 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
     else again();
   });
   places.observe(main);
+  places.observe(above);
   if (main.parentElement) places.observe(main.parentElement);
   const words = new MutationObserver(again);
   words.observe(stick, { subtree: true, childList: true, characterData: true });

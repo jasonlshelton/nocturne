@@ -30,10 +30,10 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 /// <item>An auditable, soft-deletable record takes the audited soft-delete path, which stamps the
 ///   <c>deleted_by_user</c> flag the soft-delete dedup reads to block re-import
 ///   (<see cref="SoftDeleteDedupExtensions"/>).</item>
-/// <item>A soft-deletable record that is not auditable (the activity tables) takes the same path,
+/// <item>A soft-deletable record that is not auditable (the activity tables, the system events) takes the same path,
 ///   which soft-deletes and stamps it and records the bulk summary. Its create path reads the stamp on
-///   a row holding the record's sync key or primary key, so it blocks re-import the same way; once
-///   released, a record keyed by its primary key revives its row in place.</item>
+///   a row holding the record's sync key, primary key or original id, so it blocks re-import the same way; once
+///   released, a record keyed by its primary key or original id revives its row in place.</item>
 /// </list>
 /// A device status's extras row follows its status (<see cref="V4RecordTables.StatusExtrasLeftBy"/>) after the device
 /// status tables, uncounted and unannounced, since no alert or cache reads its writes; a release revives no row. A
@@ -425,6 +425,28 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         foreach (var table in TablesOf(selector))
             written.AddRange(await table.WrittenBackAsync(db, selector, since, ct));
         return written;
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<int> MealsWithOtherFoodAsync(string source, SourcePart part, bool withDeleted, CancellationToken ct)
+    {
+        if (!part.Kinds.ContainsKey(typeof(CarbIntake)))
+            return 0;
+
+        await using var db = await _contexts.CreateAsync(ct);
+        var meals = V4RecordTables.All.OfType<V4RecordTable<CarbIntakeEntity>>().Single().Selected(db, RecordSelector.ForSource(source, part));
+        if (withDeleted)
+            meals = meals.IncludingDeleted()
+                .Where(meal => meal.DeletedAt == null || !EF.Property<bool>(meal, NocturneDbContext.DeletedByUserProperty));
+        var readAgain = part.Kinds.ContainsKey(typeof(ConnectorFoodEntry))
+            ? (await db.EntryLinesAsync(db.ConnectorFoodEntries.Where(entry => entry.ConnectorSource == source), ct))
+                .Select(food => food.LineId).ToList()
+            : [];
+        return await db.ReadPlannedForAsync(
+            readAgain.Count,
+            token => meals.CountAsync(
+                meal => db.TreatmentFoods.Any(line => line.CarbIntakeId == meal.Id && !readAgain.Contains(line.Id)), token),
+            ct);
     }
 
     private static IEnumerable<V4RecordTable> TablesOf(RecordSelector selector) =>

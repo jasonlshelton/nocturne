@@ -423,7 +423,7 @@
                     : `${formatted(thumb.value)}${tail}`
                 }
                 class={[
-                  "pointer-events-auto relative block h-8 w-2.5 cursor-ew-resize rounded-sm border-2 border-foreground bg-background shadow-md before:absolute before:inset-y-0 before:-inset-x-2 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring",
+                  "pointer-events-auto relative block h-8 w-2.5 cursor-ew-resize rounded-sm border-2 border-foreground bg-background shadow-md before:absolute before:inset-y-0 before:-inset-x-2 focus-visible:outline-hidden focus-visible:ring-4 focus-visible:ring-ring",
                   // Where both stand at the far end, only the lower one can still move.
                   thumb.index === 0 && thumb.value >= scale.axis[1] ? "z-20" : "z-10",
                 ]}
@@ -446,7 +446,7 @@
         >
           {#snippet children({ thumbItems })}
             <span
-              class="pointer-events-auto relative h-3.5 w-full overflow-hidden rounded-sm bg-(image:--scale-gradient)"
+              class="pointer-events-auto relative h-3.5 w-full overflow-hidden rounded-sm bg-(image:--scale-gradient) color-key"
               style:--scale-gradient={gradient}
               role="img"
               aria-label={`${metricLabel} color scale from ${formatted(scale.axis[0])} to ${formatted(scale.axis[1])}${tail}`}
@@ -479,7 +479,7 @@
                       : `${metricLabel} high color position`
                   }
                   aria-valuetext={`${formatted(thumb.value)}${tail}`}
-                  class="pointer-events-auto relative z-20 block size-5 cursor-ew-resize rounded-full border-2 border-foreground bg-(--pin) shadow-md before:absolute before:-inset-y-1 before:-inset-x-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring"
+                  class="pointer-events-auto relative z-20 block size-5 cursor-ew-resize rounded-full border-2 border-foreground bg-(--pin) after:absolute after:inset-0 after:rounded-full after:color-key forced-colors:after:bg-(--pin) shadow-md before:absolute before:-inset-y-1 before:-inset-x-3 focus-visible:outline-hidden focus-visible:ring-4 focus-visible:ring-ring"
                   style="--pin: {end === 'low' ? lowColor : highColor}"
                   data-testid={`color-range-${end}-handle`}
                 />
@@ -489,7 +489,7 @@
                   index={thumb.index}
                   aria-label={`${metricLabel} color boundary ${thumb.index - 1}`}
                   aria-valuetext={`${formatted(thumb.value)}${tail}`}
-                  class="pointer-events-auto relative z-30 block size-4 transform-[translateY(24px)] cursor-pointer rounded-full border-2 border-foreground bg-(--pin) shadow-sm before:absolute before:top-0 before:-bottom-4 before:-inset-x-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring"
+                  class="pointer-events-auto relative z-30 block size-4 transform-[translateY(24px)] cursor-pointer rounded-full border-2 border-foreground bg-(--pin) after:absolute after:inset-0 after:rounded-full after:color-key forced-colors:after:bg-(--pin) shadow-sm before:absolute before:top-0 before:-bottom-4 before:-inset-x-3 focus-visible:outline-hidden focus-visible:ring-4 focus-visible:ring-ring"
                   style="--pin: {boundaryColor(boundary)}"
                 />
               {/if}

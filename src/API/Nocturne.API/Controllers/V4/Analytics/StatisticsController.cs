@@ -771,7 +771,7 @@ public class StatisticsController : ControllerBase
             if (!recorded)
                 statistics.InsulinDelivery = null;
             else if (statistics.InsulinDelivery is { } delivery)
-                InsulinDeliveryReader.Annotate(delivery, basal);
+                _insulinDelivery.Annotate(delivery, basal);
             periodResults.Add((days, statistics));
         }
 
@@ -1056,8 +1056,7 @@ public class StatisticsController : ControllerBase
             endUtc,
             UntilMills(endUtc),
             clock.Zone,
-            basal.InjectionsReaching,
-            extendedBolusIsBasal: HttpContext.IsShareAccess()
+            basal.InjectionsReaching
         );
         result.TimeZoneUnavailableReason = clock.Reason;
         result.IsBasalEstimated = basal.IsEstimated;

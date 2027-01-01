@@ -1,4 +1,4 @@
-import type { Chapter, ChapterId, Plan, PlanStep } from "./plan.js";
+import { setUpBy, type Chapter, type ChapterId, type Plan, type PlanStep } from "./plan.js";
 import { product as productOf, type ProductId } from "./products.js";
 
 /** Nothing waits for it, and the guide never offers it as the next part. */
@@ -37,15 +37,6 @@ const chapterOf = (plan: Plan, id: ChapterId) => plan.chapters.find((chapter) =>
 export const firstSource = (plan: Plan): ProductId | undefined =>
   chapterOf(plan, "first-reading")?.steps.find(({ kind }) => kind === "check-glucose")?.product;
 
-/** Who brings the glucose of the sensor and the insulin of the pump, when Nightscout does not. */
-export function sourcesOf(plan: Plan): { glucose?: ProductId; insulin?: ProductId } {
-  const inChapter = (id: ChapterId) =>
-    chapterOf(plan, id)?.steps.find(({ product }) => product && product !== "nightscout")?.product;
-  const first = firstSource(plan);
-  const glucose = inChapter("glucose") ?? (first === "nightscout" ? undefined : first);
-  return { glucose, insulin: inChapter("insulin") ?? chapterOf(plan, "insulin")?.coveredBy };
-}
-
 /** The parts that prepare a connection or look at it, and do not make it. */
 const AROUND: readonly ChapterId[] = [
   "get-ready",
@@ -68,7 +59,7 @@ export function connections(
   const allDone = (steps: PlanStep[]) =>
     steps.length > 0 && steps.every((step) => isDone(step, done));
   const about = (chapters: readonly Chapter[], product: ProductId) =>
-    chapters.flatMap(({ steps }) => steps).filter((step) => step.product === product);
+    chapters.flatMap(({ steps }) => steps).filter((step) => setUpBy(step).includes(product));
 
   const first = firstSource(plan);
   const reading = chapterOf(plan, "first-reading");
@@ -77,7 +68,7 @@ export function connections(
   const prepared = plan.chapters.filter(({ id }) => id === "get-ready");
   const making = plan.chapters.filter(({ id }) => !AROUND.includes(id));
 
-  const products = plan.chapters.flatMap(({ steps }) => steps.flatMap((s) => s.product ?? []));
+  const products = plan.chapters.flatMap(({ steps }) => steps.flatMap(setUpBy));
   for (const product of products) {
     if (allDone(about(prepared, product))) ready.add(product);
     if (product === first || !allDone(about(making, product))) continue;

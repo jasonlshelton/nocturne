@@ -139,7 +139,7 @@
       <p class="text-sm text-muted-foreground">No goals in force.</p>
       <a
         href={resolve("/(authenticated)/goals")}
-        class="text-sm text-primary underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring"
+        class="text-sm text-primary underline-offset-2 focus-visible:outline-hidden hover:underline focus-visible:ring-3 focus-visible:ring-ring"
       >
         Add a goal
       </a>
@@ -172,7 +172,7 @@
           <!-- eslint-disable svelte/no-navigation-without-resolve -- goalHref resolves the route and adds its query -->
           <a
             href={goalHref(shown.id)}
-            class="-m-2 block rounded-md p-2 outline-none select-none hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring"
+            class="-m-2 block rounded-md p-2 focus-visible:outline-hidden select-none hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-ring"
             draggable="false"
             {onclick}
             in:fly={entrance}
@@ -196,9 +196,9 @@
               onclick={() => show(at, at < index ? -1 : 1)}
             >
               <span
-                class="size-1.5 rounded-full transition-colors motion-reduce:transition-none
+                class="size-1.5 rounded-full transition-colors forced-colors:border motion-reduce:transition-none
                   {at === index
-                  ? 'bg-foreground'
+                  ? 'bg-foreground forced-colors:bg-system-text'
                   : 'bg-muted-foreground/40 group-hover:bg-muted-foreground'}"
               ></span>
             </Button>

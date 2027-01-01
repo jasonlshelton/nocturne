@@ -90,7 +90,6 @@ vi.mock("#lib/hooks/date-params.svelte.js", () => ({
   }),
 }));
 vi.mock("#lib/hooks/resource-context.svelte.js", () => ({
-  useResourceContext: () => {},
   contextResource: (read: () => unknown) => {
     analysis.read = read;
     return contextQuery(
@@ -627,6 +626,7 @@ describe("the AGP page's daily glucose profiles", () => {
   });
 
   it("opens each day in the day in review", async () => {
+    pageState.data = { user: USER, effectivePermissions: ["*"] };
     await render(Agp);
 
     await expect.poll(() => page.getByTestId("agp-day-link").elements().length).toBe(14);
@@ -635,7 +635,16 @@ describe("the AGP page's daily glucose profiles", () => {
     expect(links[13].getAttribute("href")).toBe("/reports/day-in-review?date=2026-11-30");
   });
 
+  it("opens the readings of a day for a viewer who may not read all of the day in review", async () => {
+    await render(Agp);
+
+    await expect
+      .element(page.getByTestId("agp-day-link").first())
+      .toHaveAttribute("href", "/reports/readings?from=2026-11-17&to=2026-11-17&isDefault=false");
+  });
+
   it("opens a day without readings too", async () => {
+    pageState.data = { user: USER, effectivePermissions: ["*"] };
     await render(Agp);
 
     const second = page.getByTestId("agp-day").nth(1);

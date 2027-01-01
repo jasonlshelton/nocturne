@@ -50,14 +50,14 @@
 
     <!-- Navigation Controls -->
     <div class="flex flex-wrap items-center gap-2">
-      <Button variant="outline" size="icon" onclick={previousMonth}>
+      <Button variant="outline" size="icon" onclick={previousMonth} aria-label="Previous month">
         <ChevronLeft class="h-4 w-4" />
       </Button>
       <div class="text-lg font-semibold text-center @md:min-w-[180px]">
         {MONTH_NAMES[currentMonth]}
         {currentYear}
       </div>
-      <Button variant="outline" size="icon" onclick={nextMonth}>
+      <Button variant="outline" size="icon" onclick={nextMonth} aria-label="Next month">
         <ChevronRight class="h-4 w-4" />
       </Button>
       {#if !isCurrentMonth}
@@ -97,23 +97,23 @@
       <!-- Glucose colors -->
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <div class="flex items-center gap-1.5">
-          <div class="h-3 w-3 rounded bg-glucose-very-high"></div>
+          <div class="h-3 w-3 rounded bg-glucose-very-high color-key"></div>
           <span class="text-sm">Very high</span>
         </div>
         <div class="flex items-center gap-1.5">
-          <div class="h-3 w-3 rounded bg-glucose-high"></div>
+          <div class="h-3 w-3 rounded bg-glucose-high color-key"></div>
           <span class="text-sm">High</span>
         </div>
         <div class="flex items-center gap-1.5">
-          <div class="h-3 w-3 rounded bg-glucose-in-range"></div>
+          <div class="h-3 w-3 rounded bg-glucose-in-range color-key"></div>
           <span class="text-sm">In range</span>
         </div>
         <div class="flex items-center gap-1.5">
-          <div class="h-3 w-3 rounded bg-glucose-low"></div>
+          <div class="h-3 w-3 rounded bg-glucose-low color-key"></div>
           <span class="text-sm">Low</span>
         </div>
         <div class="flex items-center gap-1.5">
-          <div class="h-3 w-3 rounded bg-glucose-very-low"></div>
+          <div class="h-3 w-3 rounded bg-glucose-very-low color-key"></div>
           <span class="text-sm">Very low</span>
         </div>
       </div>

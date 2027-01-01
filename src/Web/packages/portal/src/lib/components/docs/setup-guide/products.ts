@@ -57,6 +57,7 @@ export type LimitId =
   | "file-import"
   | "trio-old-records"
   | "store-listing-pending"
+  | "tv-store-pending"
   | "service-ends"
   | "no-glucose-alerts"
   | "message-window";
@@ -359,7 +360,19 @@ type NamedFacts = Facts &
 const VIEWS = [
   {
     id: "member-account",
-    searchTerms: ["invite", "caregiver", "parent", "partner", "nurse", "teacher"],
+    searchTerms: ["invite", "caregiver", "parent", "partner"],
+    platforms: [],
+    role: "view",
+    steps: ["invite-member"],
+    links: ["/docs/sharing/members"],
+    support: "supported",
+    lastChecked: CHECKED,
+  },
+  {
+    // The same account in Nocturne, so the plan has one step for both. The setup offers a school less
+    // access than a family.
+    id: "school-account",
+    searchTerms: ["invite", "school", "childcare", "nurse", "teacher"],
     platforms: [],
     role: "view",
     steps: ["invite-member"],
@@ -449,6 +462,17 @@ const VIEWS = [
     lastChecked: CHECKED,
   },
   {
+    id: "samsung-tv",
+    searchTerms: ["television", "Tizen", "smart TV"],
+    platforms: ["Samsung TV"],
+    role: "view",
+    steps: ["open-guide"],
+    limits: ["tv-store-pending"],
+    links: ["/docs/samsung-tv"],
+    support: "limited",
+    lastChecked: "2027-01-01",
+  },
+  {
     id: "alexa",
     name: "Alexa",
     searchTerms: ["Amazon", "Echo", "voice"],
@@ -497,7 +521,8 @@ const VIEWS = [
     id: "loopfollow",
     name: "LoopFollow",
     searchTerms: ["Loop Follow"],
-    platforms: [],
+    // https://loopfollowdocs.org/, from the compatibility matrix.
+    platforms: ["iOS", "macOS"],
     role: "view",
     steps: READ,
     links: [KEYS],
@@ -717,12 +742,14 @@ export const SENSOR_APPS: readonly ProductId[] = UPLOADER_SOURCES.filter(
   ({ category }) => category === "Cgm"
 ).map(({ id }) => id);
 
+export type Phone = "iphone" | "android";
+
 /** The phone that an app is for, when it is for one kind only. */
-export function onlyPhone(id: ProductId): "iphone" | "android" | undefined {
+export function onlyPhone(id: ProductId): Phone | undefined {
   const { platforms } = product(id);
-  if (platforms.length !== 1) return undefined;
-  if (platforms[0] === "iOS") return "iphone";
-  return platforms[0] === "Android" ? "android" : undefined;
+  const [iphone, android] = [platforms.includes("iOS"), platforms.includes("Android")];
+  if (iphone === android) return undefined;
+  return iphone ? "iphone" : "android";
 }
 
 /** The product of each known OAuth client of Nocturne, by software id. */
@@ -741,6 +768,7 @@ export const CLIENT_PRODUCTS: Readonly<Record<string, ProductId>> = {
   "dev.nocturne.pebble": "pebble",
   "com.nocturne.widget.windows": "windows-widget",
   "com.nocturne.tray": "windows-tray",
+  "com.nocturne.tv": "samsung-tv",
   "com.nocturne.extension.chrome": "browser-extension",
   "com.nocturne.extension.firefox": "browser-extension",
   "io.home-assistant.nocturne": "homeassistant",
@@ -753,9 +781,54 @@ export const SYSTEM_PRODUCTS = {
   aaps: "aaps",
 } as const satisfies Record<AlgorithmId, UploaderId>;
 
+/**
+ * How a system gets the glucose of a sensor, from the notes of the matrix: it reads the sensor
+ * `itself`, or it takes the readings of the `maker-app`. A missing sensor has another way or none.
+ * A way for only one version of a sensor is missing too, because the guide does not ask for it.
+ */
+export const SENSOR_ROUTE: Readonly<
+  Record<AlgorithmId, Partial<Record<SensorId, "itself" | "maker-app">>>
+> = {
+  loop: {
+    "dexcom-g6": "itself",
+    "dexcom-g7": "maker-app",
+    "dexcom-one-plus": "maker-app",
+    "libre3-plus": "maker-app",
+    "eversense-e3": "itself",
+    "eversense-365": "itself",
+  },
+  trio: {
+    "dexcom-g6": "itself",
+    "dexcom-g7": "maker-app",
+    "dexcom-one-plus": "maker-app",
+    "libre3-plus": "maker-app",
+  },
+  aaps: {},
+};
+
 /** The AID apps that Nocturne takes uploads from and the matrix does not list. */
 export type UnlistedSystem = "iaps" | "rockit";
-export const UNLISTED_SYSTEMS: readonly UnlistedSystem[] = ["iaps", "rockit"];
+
+/**
+ * The pumps that each of them runs, from its own documentation. The matrix takes the place of an
+ * entry when it lists the app.
+ */
+export const UNLISTED_SYSTEMS = {
+  // https://github.com/Artificial-Pancreas/iAPS/blob/main/README.md#insulin-pumps
+  iaps: [
+    "omnipod-eros",
+    "omnipod-dash",
+    "omnipod-5",
+    "medtrum-nano",
+    "dana-i",
+    "dana-rs",
+    "medtronic-paradigm",
+  ],
+  // It has no public documentation.
+  rockit: [],
+} as const satisfies Record<UnlistedSystem, readonly PumpId[]>;
+
+export const isUnlistedSystem = (id: string): id is UnlistedSystem => id in UNLISTED_SYSTEMS;
 
 /*
  * Which connector reads what a device or its automation reports. Null is "not yet": Nocturne has no

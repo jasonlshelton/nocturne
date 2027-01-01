@@ -30,6 +30,17 @@ public class V4TreatmentWritesTests
     private readonly HashSet<Guid> _connectors = [];
     private readonly HashSet<Guid> _unsent = [];
 
+    /// <summary>The rows reads serve another copy in place of.</summary>
+    private readonly HashSet<Guid> _hidden = [];
+
+    /// <summary>The rows upstream has a document of their own for.</summary>
+    private readonly HashSet<Guid> _withADocument = [];
+
+    /// <summary>The rows of which Nocturne sent neither the dose nor a copy.</summary>
+    private readonly HashSet<Guid> _neverSent = [];
+
+    private readonly List<CopyBehindAConnectors> _behind = [];
+
     private readonly RecentWrites _recent = new(TimeProvider.System);
 
     /// <summary>What another write does while the first document is on its way.</summary>
@@ -40,7 +51,11 @@ public class V4TreatmentWritesTests
 
     private readonly Bolus _bolus = new() { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 4, CorrelationId = Guid.CreateVersion7() };
 
-    public V4TreatmentWritesTests() => Removes(_ => true);
+    public V4TreatmentWritesTests()
+    {
+        Removes(_ => true);
+        Copies();
+    }
 
     /// <summary>Has each deleted row that <paramref name="removed"/> picks give the document of its own key.</summary>
     private void Removes(Func<Guid, bool> removed, bool originals = false) =>
@@ -89,11 +104,17 @@ public class V4TreatmentWritesTests
             .ReturnsAsync((Treatment dose, string _, CancellationToken _) => dose);
         _store.Setup(s => s.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StoredTreatment> rows, CancellationToken _) =>
-                new TreatmentReadBack([.. rows.Select(row => _servedOtherwise.GetValueOrDefault(Guid.Parse(row.Created.Id!)) ?? ServedAs(Guid.Parse(row.Created.Id!)))], new HashSet<Guid>()));
+                new TreatmentReadBack([.. rows.Select(row => Guid.Parse(row.Created.Id!)).Select(id => _hidden.Contains(id) ? null : _servedOtherwise.GetValueOrDefault(id) ?? ServedAs(id))], new HashSet<Guid>()));
+        _sent.Setup(s => s.GetCopiesBehindConnectorsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(_behind);
         _sent.Setup(s => s.GetRowsOnlyTheirDocumentHoldsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<Guid>());
+        _sent.Setup(s => s.GetRowsInTheirDocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.Intersect(_withADocument).ToHashSet());
         _sent.Setup(s => s.GetDeletedRowsWithADocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.ToHashSet());
+        _sent.Setup(s => s.GetRowsWithASentCopyAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.Except(_neverSent).ToHashSet());
         _sent.Setup(s => s.GetStayedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<SentDocument>>());
         _sent.Setup(s => s.GetSentDeletedRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -125,7 +146,7 @@ public class V4TreatmentWritesTests
             new LegacyTreatmentRepositories(
                 _boluses.Object, _carbs.Object, bgChecks.Object, notes.Object, deviceEvents.Object,
                 tempBasals.Object, calculations.Object, Holding<IProfileActivationRepository, ProfileActivation>().Object,
-                Mock.Of<ISitePlacementRepository>()),
+                Mock.Of<ISitePlacementRepository>(), new Nocturne.Infrastructure.Data.Services.CategoryReadContext()),
             _sent.Object,
             Mock.Of<ITenantAccessor>(t => t.TenantId == _tenant),
             _upstream.Object,
@@ -457,6 +478,201 @@ public class V4TreatmentWritesTests
             true => [(4d, (double?)null)],
             false => new (double?, double?)[] { (4, 25) },
         });
+    }
+
+    /// <summary>Reads serve another copy of the bolus, and the document of the meal holds it, or never did.</summary>
+    [Theory]
+    [InlineData(true, null, true, 4d)]
+    [InlineData(true, null, null, 4d)]
+    [InlineData(true, null, false, null)]
+    [InlineData(false, DataSources.NightscoutConnector, true, 4d)]
+    [InlineData(false, null, true, null)]
+    public async Task AnEditOfTheCarbsOfAHiddenBolus_SendsTheMealWhole_WhenItsDocumentHoldsIt(bool sent, string? source, bool? isThere, double? insulin)
+    {
+        _upstream.Setup(u => u.HoldsAsync("meal", It.IsAny<CancellationToken>())).ReturnsAsync(isThere);
+        var carbs = Carbs(source);
+        (_bolus.LegacyId, carbs.LegacyId, _bolus.DataSource) = ("meal", "meal", source);
+        _servedOtherwise[carbs.Id] = LegacyTreatmentTables.AssembleWritten([carbs])[0];
+        _hidden.Add(_bolus.Id);
+        if (sent)
+            _withADocument.Add(_bolus.Id);
+        else
+            _unsent.Add(_bolus.Id);
+
+        await SendAsync(carbs, EditedCarbs(carbs));
+
+        Updates.Should().Equal(("meal", insulin, 25d));
+    }
+
+    /// <summary>A new bolus that reads hide behind another copy goes up when nothing there holds the dose.</summary>
+    /// <param name="sent">Whether Nocturne sent a copy of it.</param>
+    /// <param name="ofAConnector">Whether a connector stored the bolus itself.</param>
+    /// <param name="pulled">Whether the document of a pulled copy is still there; null when there is no such copy.</param>
+    /// <param name="goes">Whether it is sent.</param>
+    [Theory]
+    [InlineData(false, false, null, true)]
+    [InlineData(false, false, false, true)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, false, null, false)]
+    [InlineData(false, true, null, false)]
+    public async Task ANewHiddenBolus_IsSent_WhenNoDocumentHoldsIt(bool sent, bool ofAConnector, bool? pulled, bool goes)
+    {
+        _hidden.Add(_bolus.Id);
+        _unsent.Add(_bolus.Id);
+        if (!sent)
+            _neverSent.Add(_bolus.Id);
+        if (ofAConnector)
+            _connectors.Add(_bolus.Id);
+        if (pulled is not null)
+        {
+            _sent.Setup(s => s.GetHeldCopyKeyAsync(_bolus.Id, It.IsAny<CancellationToken>())).ReturnsAsync("app-1");
+            _upstream.Setup(u => u.HoldsAsync("app-1", It.IsAny<CancellationToken>())).ReturnsAsync(pulled);
+        }
+
+        await SendAsync(Created(_bolus), _bolus);
+
+        _creates.Select(t => t.Insulin).Should().Equal(goes ? [4d] : new double?[] { });
+        _updates.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, false, null, true)]
+    [InlineData(false, false, false, true)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, false, null, false)]
+    [InlineData(false, true, null, false)]
+    public async Task NewHiddenCarbs_AreSent_WhenNoDocumentHoldsThem(bool sent, bool ofAConnector, bool? pulled, bool go)
+    {
+        var carbs = Carbs(null);
+        carbs.CorrelationId = null;
+        _hidden.Add(carbs.Id);
+        _unsent.Add(carbs.Id);
+        if (!sent)
+            _neverSent.Add(carbs.Id);
+        if (ofAConnector)
+            _connectors.Add(carbs.Id);
+        if (pulled is not null)
+        {
+            _sent.Setup(s => s.GetHeldCopyKeyAsync(carbs.Id, It.IsAny<CancellationToken>())).ReturnsAsync("app-1");
+            _upstream.Setup(u => u.HoldsAsync("app-1", It.IsAny<CancellationToken>())).ReturnsAsync(pulled);
+        }
+
+        await SendAsync(Created(carbs), carbs);
+
+        _creates.Select(t => t.Carbs).Should().Equal(go ? [25d] : new double?[] { });
+        _updates.Should().BeEmpty();
+    }
+
+    /// <summary>The bolus reads back for its hidden carbs too, without them.</summary>
+    [Fact]
+    public async Task HiddenCarbs_GoWithTheirBolus()
+    {
+        var carbs = Carbs(null);
+        _servedOtherwise[_bolus.Id] = _servedOtherwise[carbs.Id] = new Treatment { Id = _bolus.Id.ToString(), RecordId = _bolus.Id, Insulin = 4, Mills = _bolus.Mills };
+        _unsent.Add(carbs.Id);
+        _neverSent.Add(carbs.Id);
+
+        await SendAsync(carbs, Created(carbs));
+
+        _updates.Should().ContainSingle();
+        (_updates[0].Insulin, _updates[0].Carbs, _updates[0].CarbsRecordId).Should().Be((4, 25, carbs.Id));
+    }
+
+    /// <summary>A connector takes back its record of carbs that a person's document holds.</summary>
+    [Theory]
+    [InlineData(25, false, false)]
+    [InlineData(25, true, true)]
+    [InlineData(26, false, true)]
+    public async Task CarbsAConnectorTakesBack_AreWrittenAgain_OnlyWhenItGaveThemOtherwise(double grams, bool isEdited, bool written)
+    {
+        var carbs = Carbs(null);
+        carbs.CorrelationId = null;
+        var pumps = new CarbIntake
+        {
+            Id = Guid.CreateVersion7(), Timestamp = At, Carbs = grams, LegacyId = "pump-1", DataSource = DataSources.GlookoConnector,
+            EditedFields = isEdited ? [nameof(CarbIntake.AbsorptionTime)] : null,
+        };
+        Copies(new TakenBackCopy(pumps.Id, "pump-1", IsSentAgain: false, carbs.Id, HadDocument: false, CopyHeldIn.ItsOwn));
+        _sent.Setup(s => s.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<Guid> { pumps.Id });
+        Removes(_ => false);
+        var changes = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        { OnlySent = true, AreTakenBack = true };
+        changes.Deleted[pumps.Id] = V4TreatmentChanges.RowOf(pumps)!;
+
+        await SendAsync(changes, carbs);
+
+        _updates.Select(t => t.Carbs).Should().Equal(written ? [25d] : new double?[] { });
+    }
+
+    /// <summary>A hidden dose its duplicate group is known by reads back as the connector's.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEditOfAHiddenDoseThatReadsBackAsTheConnectors_StaysInItsDocument(bool isTheBolus)
+    {
+        var carbs = Carbs(null);
+        (_bolus.CorrelationId, carbs.CorrelationId) = (null, null);
+        IV4Record own = isTheBolus ? _bolus : carbs;
+        V4RecordBase shown = isTheBolus ? new Bolus { Insulin = 6 } : new CarbIntake { Carbs = 40 };
+        (shown.Id, shown.LegacyId, shown.DataSource, shown.Timestamp) = (Guid.CreateVersion7(), "pump-1", DataSources.GlookoConnector, At);
+        _servedOtherwise[own.Id] = new Treatment
+        {
+            Id = own.Id.ToString(), RecordId = shown.Id, LegacyId = "pump-1", Mills = shown.Mills,
+            Insulin = isTheBolus ? 6 : null, Carbs = isTheBolus ? null : 40,
+        };
+        _behind.Add(new CopyBehindAConnectors(shown.Id, own.Id, IsSent: true));
+        _withADocument.Add(own.Id);
+
+        var changes = Collecting();
+        Wrote(changes, own);
+        await SendAsync(changes, own, shown);
+
+        _updates.Should().ContainSingle();
+        (_updates[0].RecordId, _updates[0].LegacyId, _updates[0].Insulin, _updates[0].Carbs).Should()
+            .Be((own.Id, null, isTheBolus ? 6 : null, isTheBolus ? null : 40));
+    }
+
+    [Fact]
+    public async Task AnEditOfAConnectorsCarbs_IsWrittenOntoTheDocumentOfTheCopyBehindThem()
+    {
+        var carbs = Carbs(null);
+        var shown = new CarbIntake
+        {
+            Id = Guid.CreateVersion7(),
+            LegacyId = "pump-1",
+            DataSource = DataSources.GlookoConnector,
+            Timestamp = At.AddSeconds(20),
+            Carbs = 40,
+            AbsorptionTime = 180,
+        };
+        _hidden.Add(carbs.Id);
+        _servedOtherwise[_bolus.Id] = new Treatment { Id = _bolus.Id.ToString(), RecordId = _bolus.Id, Insulin = 4, Mills = _bolus.Mills };
+        _upstream.Setup(u => u.HoldsAnothersAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _behind.Add(new CopyBehindAConnectors(shown.Id, carbs.Id, IsSent: true));
+
+        var changes = Collecting();
+        Wrote(changes, shown);
+        await SendAsync(changes, _bolus, carbs, shown);
+
+        _updates.Should().ContainSingle();
+        var sent = _updates[0];
+        (sent.RecordId, sent.Insulin, sent.CarbsRecordId, sent.Carbs, sent.AbsorptionTime).Should().Be((_bolus.Id, 4, carbs.Id, 40, 180));
+        sent.Mills.Should().Be(_bolus.Mills);
+    }
+
+    /// <summary>Nightscout has the bolus from another app, so that nothing of the meal was sent before its carbs.</summary>
+    [Fact]
+    public async Task NewCarbsBesideABolusOnlyAnotherAppsDocumentHolds_GoAsANewMeal()
+    {
+        var carbs = Carbs(null);
+        _unsent.Add(_bolus.Id);
+        _sent.Setup(s => s.GetHeldCopyKeyAsync(_bolus.Id, It.IsAny<CancellationToken>())).ReturnsAsync("app-1");
+
+        await SendAsync(carbs, Created(carbs));
+
+        _creates.Select(t => (t.Insulin, t.Carbs)).Should().Equal((4d, 25d));
+        _updates.Should().BeEmpty();
     }
 
     /// <summary>Another app sent the carbs of the pulled meal too, and reads show its row in place of the meal's.</summary>
@@ -1093,7 +1309,49 @@ public class V4TreatmentWritesTests
         _updates.Where(t => t.LegacyId == "pump-1").Select(t => (t.Insulin, t.Carbs)).Should().Equal(written ? [(2d, (double?)null)] : new (double?, double?)[] { });
     }
 
-    /// <summary>As above, of a meal whose carbs the pump reports, and whose dose is a bolus or the extended part of one.</summary>
+    /// <summary>
+    /// Another app reports the meal too, in a document of its own that takes the place of the one that stayed. Written
+    /// after it, the pump's dose would be there a second time.
+    /// </summary>
+    [Fact]
+    public async Task AMealStillReported_IsWrittenAfterThePumpsDose()
+    {
+        // The rows come in the order of their ids' hashes.
+        for (var run = 0; run < 12; run++)
+        {
+            var (group, others) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+            var bolus = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "loop-1", CorrelationId = group };
+            var carbs = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 30, LegacyId = "loop-1", CorrelationId = group };
+            var pump = new Bolus { Id = Guid.NewGuid(), Timestamp = At, Insulin = 2, LegacyId = "pump-1", DataSource = "pump-connector" };
+            var another = new Bolus { Id = Guid.NewGuid(), Timestamp = At, Insulin = 2, LegacyId = "app-2", CorrelationId = others };
+            var itsCarbs = new CarbIntake { Id = Guid.NewGuid(), Timestamp = At, Carbs = 30, LegacyId = "app-2", CorrelationId = others };
+            Copies(
+                new TakenBackCopy(bolus.Id, "loop-1", IsSentAgain: false, pump.Id, HadDocument: true, CopyHeldIn.NoOther),
+                new TakenBackCopy(bolus.Id, "loop-1", IsSentAgain: false, another.Id, HadDocument: true, CopyHeldIn.ItsOwn));
+            foreach (var reported in new[] { pump.Id, another.Id })
+                _sent.Setup(s => s.GetHeldCopyKeyAsync(reported, It.IsAny<CancellationToken>())).ReturnsAsync("loop-1");
+            _sent.Setup(s => s.IsWrittenOntoAsync("app-2", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            _sent.Setup(s => s.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HashSet<Guid> { bolus.Id });
+            _hidden.Add(another.Id);
+            _servedOtherwise[itsCarbs.Id] = LegacyTreatmentTables.AssembleWritten([itsCarbs])[0];
+            _withADocument.Add(another.Id);
+            _connectors.Add(pump.Id);
+            Removes(_ => false);
+            var changes = new V4TreatmentChanges(
+                Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+            { Touched = new HashSet<Guid>(), AreTakenBack = true };
+            foreach (var half in new IV4Record[] { bolus, carbs })
+                changes.Deleted[half.Id] = V4TreatmentChanges.RowOf(half)!;
+            _updates.Clear();
+
+            await SendAsync(changes, pump, another, itsCarbs);
+
+            Updates.Where(sent => sent.Key != "loop-1").Should().Equal(("pump-1", 2d, null), ("app-2", 2d, 30d));
+        }
+    }
+
+    /// <summary>A meal is taken back whose carbs the pump reports, and whose dose is a bolus or the extended part of one.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

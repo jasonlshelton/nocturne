@@ -306,7 +306,7 @@
       </Card>
       <a
         href={resolve("alerts/history")}
-        class="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        class="block rounded-xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Card interactive>
           <CardContent>
@@ -351,7 +351,7 @@
           {#each activeAlerts as a (a.id)}
             <div class="flex items-center gap-3 rounded-md border bg-background p-3">
               <span
-                class="h-2 w-2 shrink-0 rounded-full {severity(a.severity, 'dot')}"
+                class="h-2 w-2 shrink-0 rounded-full color-key {severity(a.severity, 'dot')}"
                 aria-hidden="true"
               ></span>
               <div class="flex-1 min-w-0">
