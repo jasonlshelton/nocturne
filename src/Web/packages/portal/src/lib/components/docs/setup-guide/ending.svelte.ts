@@ -15,10 +15,10 @@ export interface Ending {
  */
 export function endingOf(guide: SetupGuide): Ending {
   const { plan, moves, reading } = guide;
-  const waits = guide.waiting.filter((chapter) => !isExtra(chapter));
+  const waits = guide.waiting.filter((chapter) => !isExtra(chapter, guide.done));
   const handOver = reading.selections.handOver === true;
   const whole = guide.glucoseShows && waits.length === 0 && !handOver;
-  const nightscout = plan.chapters.find(isExtra);
+  const nightscout = plan.chapters.find((chapter) => isExtra(chapter, guide.done));
 
   const lines: string[] = [];
   if (whole) lines.push("Nothing else is necessary. This page can stay closed now.");
@@ -32,15 +32,16 @@ export function endingOf(guide: SetupGuide): Ending {
     // The line above says it for the glucose.
     if (guide.unreadable && (chapter.id === "first-reading" || chapter.id === "glucose")) continue;
     if (chapter.status === "not-yet" && chapter.notYet.length === 0) {
-      lines.push(`${chapterTitle(chapter.id, moves)}: ${waitText(chapter)}`);
+      lines.push(`${chapterTitle(chapter.id, moves)}: ${waitText(chapter, guide.hasNightscout)}`);
     }
     for (const id of chapter.notYet) {
       lines.push(`${product(id).name}: Nocturne has no way for it yet.`);
     }
   }
-  if (nightscout && nightscout.status !== "to-do") {
+  const canStay = guide.hasNightscout ? nightscout : undefined;
+  if (canStay && canStay.status !== "to-do") {
     lines.push("Leave Nightscout on. Some of the data or the people still need it.");
-  } else if (nightscout && !guide.finished(nightscout)) {
+  } else if (canStay && !guide.finished(canStay)) {
     lines.push("Nightscout can stay on. Turning it off is optional.");
   }
   lines.push(

@@ -7,7 +7,7 @@ import { screenAt } from "./app-screens.js";
 import { planOf, readAnswers } from "./answers.js";
 import { matrix } from "./matrix.js";
 import { planFor, systemOptions, type ChapterId, type PlanStep } from "./plan.js";
-import { PRODUCTS, product } from "./products.js";
+import { MORE_SOURCES, PRODUCTS, product } from "./products.js";
 import { DISPLAYS, PLACE_IDS } from "./questions.svelte.js";
 import {
   alarmSources,
@@ -34,6 +34,7 @@ function everyStep(): { step: PlanStep; chapter: ChapterId }[] {
     places: [...PLACE_IDS],
     displays: Object.values(DISPLAYS).flat(),
     people: ["family", "clinic"],
+    more: [...MORE_SOURCES],
     insulin: ["pump"],
   };
   const devices: Answers[] = [
@@ -109,7 +110,7 @@ describe("every step", () => {
 
   it("opens a screen that is in the list, or a page of the docs that is there", () => {
     const docs = (href: string) =>
-      href === "https://hacs.xyz" ||
+      ["https://hacs.xyz", "https://membership.ouraring.com/data-export"].includes(href) ||
       [".svx", "/index.svx", "/+page.svelte"]
         .map((end) => `${end.startsWith("/+") ? "routes" : "content"}${href.split("#")[0]}${end}`)
         .some((file) => existsSync(resolve(src, file)));
@@ -581,7 +582,7 @@ it("says where xDrip4iOS and Zukka have the settings, in their own words", () =>
   expect(body(follows)).not.toContain("Upload to Nightscout");
 });
 
-it("says that nobody checked CareLink without a phone, and does not let the person wait", () => {
+it("says that CareLink may get nothing without a phone, and does not let the person wait", () => {
   const step = (kind: "prepare" | "check-active"): PlanStep => ({
     id: "",
     kind,
@@ -591,13 +592,13 @@ it("says that nobody checked CareLink without a phone, and does not let the pers
   for (const reader of [{ phone: "none" }, { noApp: true }] as const) {
     for (const kind of ["prepare", "check-active"] as const) {
       const { body } = stepText(step(kind), "insulin", { ...SELF, ...reader });
-      expect(body.join(" "), kind).toContain("Nobody checked yet");
+      expect(body.join(" "), kind).toContain("CareLink may not get new data");
     }
     const { fixes } = stepText(step("check-active"), "insulin", { ...SELF, ...reader });
     expect(JSON.stringify(fixes)).toContain("do not wait");
   }
   const { body } = stepText(step("check-active"), "insulin", SELF);
-  expect(body.join(" ")).not.toContain("Nobody checked yet");
+  expect(body.join(" ")).not.toContain("CareLink may not get new data");
 });
 
 it("opens the site on the phone of a person, also when no phone shows the glucose", () => {

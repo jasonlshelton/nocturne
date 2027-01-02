@@ -44,6 +44,7 @@ function answered() {
     ["places", ["bed"]],
     ["displays", ["clock"]],
     ["people", ["nobody"]],
+    ["more", ["nothing"]],
     ["hosting", ["hosted"]],
   ];
   for (const [id, options] of answers) guide.answer(id, options);
@@ -85,11 +86,11 @@ describe("the way through the questions", () => {
     expect(guide.firstUnanswered()).toBe("glucose");
   });
 
-  it("counts seven parts, and six for a person who has a site", () => {
+  it("counts eight parts, and seven for a person who has a site", () => {
     const guide = started();
-    expect(guide.topics).toHaveLength(7);
+    expect(guide.topics).toHaveLength(8);
     guide.answer("start", ["nocturne"]);
-    expect(guide.topics).toHaveLength(6);
+    expect(guide.topics).toHaveLength(7);
   });
 
   it("goes back to the plan after one changed answer, or asks only what is new", () => {
@@ -229,9 +230,9 @@ describe("a person without a phone", () => {
     ["dexcom-g6", "only from an app on a phone"],
     ["libre3-plus", "only from an app on a phone"],
     ["eversense-365", "only from an app on a phone"],
-    ["guardian-4", "Nobody checked yet that Medtronic CareLink"],
-    ["simplera-sync", "Nobody checked yet that Medtronic CareLink"],
-    ["dexcom-one-plus", "Nobody checked yet that Nocturne"],
+    ["guardian-4", "Medtronic CareLink may not get the readings"],
+    ["simplera-sync", "Medtronic CareLink may not get the readings"],
+    ["dexcom-one-plus", "Nocturne may not get glucose"],
   ])("reads what it means for %s, and that values by hand are possible", (sensor, why) => {
     const guide = without(sensor);
     guide.answer("app", ["no-app"]);

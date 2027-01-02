@@ -567,24 +567,31 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
-    /// <remarks>What it deletes beside treatments is passed over.</remarks>
     public Task<T> DeletingByConnectorAsync<T>(Func<Task<T>> delete) => SendingWrittenByConnectorAsync(delete);
 
     /// <inheritdoc />
-    public Task<T> ChangingSpansByConnectorAsync<T>(Func<Task<T>> change) => SendingWrittenByConnectorAsync(change);
+    public Task<T> WritingByConnectorAsync<T>(Func<Task<T>> change) => SendingWrittenByConnectorAsync(change);
 
     private async Task<T> SendingWrittenByConnectorAsync<T>(Func<Task<T>> write)
     {
         BeginAnnouncedWrite();
+        if (_hiddenCopies is not null)
+            _hiddenCopies.KeepsActivities = _meals is not null && !NightscoutPull.IsUnderWay;
         try
         {
             return await write();
         }
         finally
         {
+            if (_hiddenCopies is not null)
+                _hiddenCopies.KeepsActivities = false;
             await SendWrittenByConnectorAsync(WrittenCopies());
         }
     }
+
+    /// <inheritdoc />
+    public Task SendActivitiesDeletedByConnectorAsync(IReadOnlyCollection<RowOfDelete> deleted) =>
+        _meals is null || NightscoutPull.IsUnderWay ? Task.CompletedTask : _meals.SendActivitiesByConnectorAsync([], deleted);
 
     /// <summary>
     /// Sends what <paramref name="written"/> deleted, then the spans it changed: up to 15.0.6 a span sent first could
@@ -596,8 +603,11 @@ internal class TreatmentService : ITreatmentService
             return;
 
         await SendDeletedByConnectorAsync(written.DeletedRows);
-        if (_meals is not null && written.ChangedSpans.Count > 0 && !NightscoutPull.IsUnderWay)
-            await _meals.SendSpansChangedByConnectorAsync(written.ChangedSpans);
+        if (_meals is null || NightscoutPull.IsUnderWay)
+            return;
+
+        await _meals.SendSpansChangedByConnectorAsync(written.ChangedSpans);
+        await _meals.SendActivitiesByConnectorAsync(written.Activities, written.DeletedActivities);
     }
 
     /// <inheritdoc />
@@ -1410,8 +1420,10 @@ internal class TreatmentService : ITreatmentService
         using var telling = _telling?.ByTheWriter();
         Treatment? held = null;
         var began = BeginAnnouncedWrite();
-        var existing = await RefusingAsync(() => merged, () => _store.EditAsync(id, async (stored, ct) =>
+        var existing = await RefusingAsync(() => merged, () => RowsAsRead.WritingOverAsync(() => _store.EditAsync(id, async (stored, ct) =>
         {
+            kept.Clear();
+            held = null;
             var before = stored.ShallowCopy();
             // A client restates the type it reads, which is that of the dose alone when the upload is an exercise too.
             var eventType = stored.EventType;
@@ -1430,7 +1442,7 @@ internal class TreatmentService : ITreatmentService
             before.IsValid = false;
             held = before;
             return new TreatmentEdit(before);
-        }, TreatmentWriteMode.Patch, cancellationToken));
+        }, TreatmentWriteMode.Patch, cancellationToken)));
         if (existing is null) return null;
 
         // The merged record carries the upsert key, which the wire would coerce to a different
@@ -1465,8 +1477,16 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
-    public async Task EditHeldFoodLogAsync(
-        string id, Treatment? treatment, JsonElement patchData, CancellationToken cancellationToken = default)
+    public Task EditHeldFoodLogAsync(
+        string id, Treatment? treatment, JsonElement patchData, CancellationToken cancellationToken = default) =>
+        RowsAsRead.WritingOverAsync(async () =>
+        {
+            await WriteHeldFoodLogAsync(id, treatment, patchData, cancellationToken);
+            return true;
+        });
+
+    private async Task WriteHeldFoodLogAsync(
+        string id, Treatment? treatment, JsonElement patchData, CancellationToken cancellationToken)
     {
         if (await _store.GetHeldFoodLogAsync(id, cancellationToken) is not { } edited)
             return;

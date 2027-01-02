@@ -6635,6 +6635,7 @@ msgstr "Device"
 msgid "Prefix to match..."
 msgstr "Prefix to match..."
 
+#: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -11534,6 +11535,7 @@ msgstr "DeviceEvents"
 msgid "StateSpans"
 msgstr "StateSpans"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/routes/(authenticated)/reports/year-overview/+page.svelte
 msgid "DeviceStatus"
 msgstr "DeviceStatus"
@@ -13211,6 +13213,9 @@ msgstr "Migrate my Nightscout data"
 msgid "Entries"
 msgstr "Entries"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/migration/CollectionLanes.svelte
@@ -29935,7 +29940,7 @@ msgstr "Median glucose in the hours before and after each site change, with the 
 #~ msgid "Video Complete"
 #~ msgstr "Video Complete"
 
-#: ../portal/src/lib/components/docs/Video.svelte
+#: ../portal/src/lib/components/docs/VideoTranscript.svelte
 msgid "Transcript"
 msgstr "Transcript"
 
@@ -39579,9 +39584,8 @@ msgstr "Connect to your server and run these two commands. They contain your dom
 #~ msgid "Enter your domain in the bar at the top of the page. The commands below then contain it. Then connect to your server and run the two commands."
 #~ msgstr "Enter your domain in the bar at the top of the page. The commands below then contain it. Then connect to your server and run the two commands."
 
-#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
-msgid "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another."
-msgstr "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another."
+#~ msgid "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another."
+#~ msgstr "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another."
 
 #: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "Finds the public IP address of the server"
@@ -49597,6 +49601,7 @@ msgstr "The page now shows only the steps for a managed service. See <0>the prov
 msgid "The page now shows only the steps to self-host. See <0>the installation guide</0>."
 msgstr "The page now shows only the steps to self-host. See <0>the installation guide</0>."
 
+#: ../portal/src/lib/components/docs/computer/ComputerPicker.svelte
 #: ../portal/src/lib/components/docs/hosting/HostingPicker.svelte
 msgid "Select one, and the page shows only the steps for it."
 msgstr "Select one, and the page shows only the steps for it."
@@ -59780,6 +59785,7 @@ msgstr "How often to sync data from the source (in minutes)"
 msgid "How often to sync data from the source"
 msgstr "How often to sync data from the source"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Sync glucose"
 msgstr "Sync glucose"
@@ -59788,6 +59794,7 @@ msgstr "Sync glucose"
 msgid "Sync continuous glucose monitor (CGM) readings"
 msgstr "Sync continuous glucose monitor (CGM) readings"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Sync manual BG"
 msgstr "Sync manual BG"
@@ -59796,6 +59803,7 @@ msgstr "Sync manual BG"
 msgid "Sync manual blood glucose meter readings"
 msgstr "Sync manual blood glucose meter readings"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Sync boluses"
 msgstr "Sync boluses"
@@ -59804,6 +59812,7 @@ msgstr "Sync boluses"
 msgid "Sync insulin bolus delivery records"
 msgstr "Sync insulin bolus delivery records"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Sync basal injections"
 msgstr "Sync basal injections"
@@ -59812,6 +59821,7 @@ msgstr "Sync basal injections"
 msgid "Sync long-acting basal insulin injections"
 msgstr "Sync long-acting basal insulin injections"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Sync carb intake"
 msgstr "Sync carb intake"
@@ -59820,6 +59830,7 @@ msgstr "Sync carb intake"
 msgid "Sync carb intake entries"
 msgstr "Sync carb intake entries"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Sync bolus calculations"
 msgstr "Sync bolus calculations"
@@ -59828,6 +59839,7 @@ msgstr "Sync bolus calculations"
 msgid "Sync bolus calculator recommendations and inputs"
 msgstr "Sync bolus calculator recommendations and inputs"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Sync notes"
 msgstr "Sync notes"
@@ -59836,6 +59848,7 @@ msgstr "Sync notes"
 msgid "Sync user notes and annotations"
 msgstr "Sync user notes and annotations"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Sync device events"
 msgstr "Sync device events"
@@ -59844,6 +59857,7 @@ msgstr "Sync device events"
 msgid "Sync device-specific events such as prime, rewind, and calibration"
 msgstr "Sync device-specific events such as prime, rewind, and calibration"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Sync state spans"
 msgstr "Sync state spans"
@@ -59852,6 +59866,7 @@ msgstr "Sync state spans"
 msgid "Sync device state periods like suspend, resume, and mode changes. Turning this off also declines the active-profile and basal-program periods, so the therapy timeline and chart bands lose them."
 msgstr "Sync device state periods like suspend, resume, and mode changes. Turning this off also declines the active-profile and basal-program periods, so the therapy timeline and chart bands lose them."
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Sync temp basals"
 msgstr "Sync temp basals"
@@ -59860,6 +59875,7 @@ msgstr "Sync temp basals"
 msgid "Sync temporary basal rate adjustments"
 msgstr "Sync temporary basal rate adjustments"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Sync profiles"
 msgstr "Sync profiles"
@@ -59868,6 +59884,7 @@ msgstr "Sync profiles"
 msgid "Sync basal rate profiles and settings"
 msgstr "Sync basal rate profiles and settings"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Sync device status"
 msgstr "Sync device status"
@@ -59876,6 +59893,7 @@ msgstr "Sync device status"
 msgid "Sync device status updates including battery and reservoir levels"
 msgstr "Sync device status updates including battery and reservoir levels"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Sync activity"
 msgstr "Sync activity"
@@ -59884,6 +59902,7 @@ msgstr "Sync activity"
 msgid "Sync activity and exercise data"
 msgstr "Sync activity and exercise data"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Sync food"
 msgstr "Sync food"
@@ -59900,6 +59919,7 @@ msgstr "Sync steps"
 msgid "Sync step-count measurements"
 msgstr "Sync step-count measurements"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Sync heart rate"
 msgstr "Sync heart rate"
@@ -59916,6 +59936,7 @@ msgstr "Sync body weight"
 msgid "Sync body-weight measurements"
 msgstr "Sync body-weight measurements"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Sync sleep"
 msgstr "Sync sleep"
@@ -63882,9 +63903,8 @@ msgstr "When Nocturne starts, it encrypts the stored keys. Data that these keys 
 msgid "In Portainer, open <0>Containers</0>. Stop the container of the <1/> service. Do not stop the stack: the next step needs the PostgreSQL container."
 msgstr "In Portainer, open <0>Containers</0>. Stop the container of the <1/> service. Do not stop the stack: the next step needs the PostgreSQL container."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "Open the console of the container of the <0/> service, and run this command. It deletes the encrypted keys and the data that only they can read. <1/> needs a password: type the value of <2/> from the variables of your stack. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
-msgstr "Open the console of the container of the <0/> service, and run this command. It deletes the encrypted keys and the data that only they can read. <1/> needs a password: type the value of <2/> from the variables of your stack. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
+#~ msgid "Open the console of the container of the <0/> service, and run this command. It deletes the encrypted keys and the data that only they can read. <1/> needs a password: type the value of <2/> from the variables of your stack. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
+#~ msgstr "Open the console of the container of the <0/> service, and run this command. It deletes the encrypted keys and the data that only they can read. <1/> needs a password: type the value of <2/> from the variables of your stack. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "In your <0>nocturne</0> stack, put a new value in <1/>. Use a value from <2/>. Then update the stack. This starts the API again."
@@ -63920,9 +63940,8 @@ msgstr "If your <0/> file does not have <1/>, Nocturne does not encrypt some key
 msgid "Put a new value in <0/> in <1/>. Use a value from <2/>."
 msgstr "Put a new value in <0/> in <1/>. Use a value from <2/>."
 
-#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-msgid "Stop the API, delete the encrypted keys and the data that only they can read, and start Nocturne again. <0/> needs a password: type the value of <1/> from <2/>. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
-msgstr "Stop the API, delete the encrypted keys and the data that only they can read, and start Nocturne again. <0/> needs a password: type the value of <1/> from <2/>. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
+#~ msgid "Stop the API, delete the encrypted keys and the data that only they can read, and start Nocturne again. <0/> needs a password: type the value of <1/> from <2/>. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
+#~ msgstr "Stop the API, delete the encrypted keys and the data that only they can read, and start Nocturne again. <0/> needs a password: type the value of <1/> from <2/>. If you changed <3/>, use that name in place of <4/> after <5/>. <6/>"
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 msgid "Nocturne does not start until you set the original value of <0/> again. You cannot recover it from the database."
@@ -71944,9 +71963,8 @@ msgstr "The Glooko account that gets the data of the pump"
 msgid "The Tidepool account"
 msgstr "The Tidepool account"
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "The Gluroo Global Connect secret"
-msgstr "The Gluroo Global Connect secret"
+#~ msgid "The Gluroo Global Connect secret"
+#~ msgstr "The Gluroo Global Connect secret"
 
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "The address and the API secret of the Nightscout site"
@@ -71955,9 +71973,8 @@ msgstr "The address and the API secret of the Nightscout site"
 #~ msgid "{0} on the phone, and it shows your glucose"
 #~ msgstr "{0} on the phone, and it shows your glucose"
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "The address of the other Nocturne site and an access token from it"
-msgstr "The address of the other Nocturne site and an access token from it"
+#~ msgid "The address of the other Nocturne site and an access token from it"
+#~ msgstr "The address of the other Nocturne site and an access token from it"
 
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "The MyFitnessPal account"
@@ -71966,9 +71983,8 @@ msgstr "The MyFitnessPal account"
 #~ msgid "The Google account that has your Google Health data"
 #~ msgstr "The Google account that has your Google Health data"
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "A data export from Oura"
-msgstr "A data export from Oura"
+#~ msgid "A data export from Oura"
+#~ msgstr "A data export from Oura"
 
 #~ msgid "Home Assistant with HACS"
 #~ msgstr "Home Assistant with HACS"
@@ -72733,9 +72749,8 @@ msgstr "Stays on"
 msgid "Where you see it"
 msgstr "Where you see it"
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
-msgid "Nobody checked yet that Nocturne can read it directly."
-msgstr "Nobody checked yet that Nocturne can read it directly."
+#~ msgid "Nobody checked yet that Nocturne can read it directly."
+#~ msgstr "Nobody checked yet that Nocturne can read it directly."
 
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 msgid "A meter with test strips"
@@ -72804,9 +72819,8 @@ msgstr "On a computer"
 msgid "At home"
 msgstr "At home"
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
-msgid "The guide does not know a sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
-msgstr "The guide does not know a sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
+#~ msgid "The guide does not know a sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
+#~ msgstr "The guide does not know a sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
 
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 msgid "There is no answer with that name. You can continue without it, and the rest of the guide works."
@@ -73126,9 +73140,8 @@ msgstr "If you rented a server or use a Raspberry Pi, select A Linux server."
 #~ msgid "Nightscout gets no new data from an app that you move. Make sure that each person, app and screen that used Nightscout now uses Nocturne."
 #~ msgstr "Nightscout gets no new data from an app that you move. Make sure that each person, app and screen that used Nightscout now uses Nocturne."
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Nocturne cannot alert you about a low or a high glucose here. Its glucose alerts need the readings of a sensor."
-msgstr "Nocturne cannot alert you about a low or a high glucose here. Its glucose alerts need the readings of a sensor."
+#~ msgid "Nocturne cannot alert you about a low or a high glucose here. Its glucose alerts need the readings of a sensor."
+#~ msgstr "Nocturne cannot alert you about a low or a high glucose here. Its glucose alerts need the readings of a sensor."
 
 #~ msgid "Nobody checked yet that this works with Nocturne."
 #~ msgstr "Nobody checked yet that this works with Nocturne."
@@ -73161,6 +73174,7 @@ msgstr "Keep the alarms of {0} on. Nocturne does not replace them."
 msgid "This part is done. To stop for now, close this page. This browser keeps your place."
 msgstr "This part is done. To stop for now, close this page. This browser keeps your place."
 
+#: ../portal/src/lib/components/docs/setup-guide/ChapterDone.svelte
 #: ../portal/src/lib/components/docs/setup-guide/ChapterDone.svelte
 msgid "This part is done."
 msgstr "This part is done."
@@ -73213,10 +73227,8 @@ msgstr "Not done"
 msgid "{0}. You see: {1}"
 msgstr "{0}. You see: {1}"
 
-#. 0: chapterResult(chapter, reader)
-#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
-msgid "{0} You can stop here, or do the rest on another day."
-msgstr "{0} You can stop here, or do the rest on another day."
+#~ msgid "{0} You can stop here, or do the rest on another day."
+#~ msgstr "{0} You can stop here, or do the rest on another day."
 
 #. 0: alarmSources(reader)
 #: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
@@ -73667,9 +73679,8 @@ msgstr "It waits for a way to get this glucose into Nocturne."
 msgid "It waits, because the glucose would then arrive late."
 msgstr "It waits, because the glucose would then arrive late."
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "It waits, because Nocturne has no way to get this insulin yet."
-msgstr "It waits, because Nocturne has no way to get this insulin yet."
+#~ msgid "It waits, because Nocturne has no way to get this insulin yet."
+#~ msgstr "It waits, because Nocturne has no way to get this insulin yet."
 
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "It waits, because a person or a screen can use only Nightscout for now."
@@ -73683,9 +73694,8 @@ msgstr "It waits, because an alert can come only from Nightscout for now."
 msgid "It waits for the new owner, who sets up the alerts first."
 msgstr "It waits for the new owner, who sets up the alerts first."
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Nocturne has no way to get this data yet."
-msgstr "Nocturne has no way to get this data yet."
+#~ msgid "Nocturne has no way to get this data yet."
+#~ msgstr "Nocturne has no way to get this data yet."
 
 #~ msgid "Nobody checked yet that Nocturne can read the {0} directly. Do not expect glucose from this sensor."
 #~ msgstr "Nobody checked yet that Nocturne can read the {0} directly. Do not expect glucose from this sensor."
@@ -73775,6 +73785,7 @@ msgstr "The page does not open"
 msgid "Make sure that this device is online. Then open the page again."
 msgstr "Make sure that this device is online. Then open the page again."
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "I closed the page before I copied the token"
 msgstr "I closed the page before I copied the token"
@@ -74630,9 +74641,8 @@ msgstr "The page of CareLink in Nocturne, with the account."
 msgid "The data that you saved, on the page of {0}."
 msgstr "The data that you saved, on the page of {0}."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "The sign-in does not work"
-msgstr "The sign-in does not work"
+#~ msgid "The sign-in does not work"
+#~ msgstr "The sign-in does not work"
 
 #. 0: product.name
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
@@ -74651,9 +74661,8 @@ msgstr "The switch is on."
 msgid "I cannot turn it on"
 msgstr "I cannot turn it on"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Go back one step, and save the sign-in again."
-msgstr "Go back one step, and save the sign-in again."
+#~ msgid "Go back one step, and save the sign-in again."
+#~ msgstr "Go back one step, and save the sign-in again."
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Turn on the glucose of Glooko"
@@ -74667,17 +74676,14 @@ msgstr "Open Glooko in Nocturne"
 msgid "Include CGM backfill is on."
 msgstr "Include CGM backfill is on."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Copy the history of mylife Cloud"
-msgstr "Copy the history of mylife Cloud"
+#~ msgid "Copy the history of mylife Cloud"
+#~ msgstr "Copy the history of mylife Cloud"
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Add the mylife connector, and use Fill in missing history."
-msgstr "Add the mylife connector, and use Fill in missing history."
+#~ msgid "Add the mylife connector, and use Fill in missing history."
+#~ msgstr "Add the mylife connector, and use Fill in missing history."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Open mylife in Nocturne"
-msgstr "Open mylife in Nocturne"
+#~ msgid "Open mylife in Nocturne"
+#~ msgstr "Open mylife in Nocturne"
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "The older records in Nocturne."
@@ -74687,19 +74693,15 @@ msgstr "The older records in Nocturne."
 msgid "Try again later. Do not wait too long, because the service ends."
 msgstr "Try again later. Do not wait too long, because the service ends."
 
-#. 0: name
+#. 0: product.name
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Import the file from {0}"
 msgstr "Import the file from {0}"
 
-#. 0: name
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Get an export from {0} first. The guide says how."
-msgstr "Get an export from {0} first. The guide says how."
+#~ msgid "Get an export from {0} first. The guide says how."
+#~ msgstr "Get an export from {0} first. The guide says how."
 
 #. 0: name
-#. 0: name
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Open the {0} guide"
 msgstr "Open the {0} guide"
@@ -74708,9 +74710,8 @@ msgstr "Open the {0} guide"
 msgid "The words “Import complete”."
 msgstr "The words “Import complete”."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Select Connect Google Health, and then select the data to import."
-msgstr "Select Connect Google Health, and then select the data to import."
+#~ msgid "Select Connect Google Health, and then select the data to import."
+#~ msgstr "Select Connect Google Health, and then select the data to import."
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Open Google Health in Nocturne"
@@ -74740,6 +74741,7 @@ msgstr "The server must have it turned on. Ask your provider, or set it up on yo
 #~ msgid "LoopFollow uses this token one time, to make a token of its own. A token with All permissions can do everything, so use it only for LoopFollow and keep it secret."
 #~ msgstr "LoopFollow uses this token one time, to make a token of its own. A token with All permissions can do everything, so use it only for LoopFollow and keep it secret."
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Nocturne shows a token one time, so keep the page open."
 msgstr "Nocturne shows a token one time, so keep the page open."
@@ -75203,6 +75205,7 @@ msgstr "The new test alert, in each place that you use."
 msgid "Leave Nightscout on. Repair the alert first."
 msgstr "Leave Nightscout on. Repair the alert first."
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Turn the Nightscout connection off"
 msgstr "Turn the Nightscout connection off"
@@ -76072,17 +76075,15 @@ msgstr "A line with the name of the server that ends with $ or #, where you can 
 msgid "I cannot connect"
 msgstr "I cannot connect"
 
-#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
-msgid "Make sure that the address and the user name are correct, and that the server is on. Some server providers also have a console in the browser, on the page of the server."
-msgstr "Make sure that the address and the user name are correct, and that the server is on. Some server providers also have a console in the browser, on the page of the server."
+#~ msgid "Make sure that the address and the user name are correct, and that the server is on. Some server providers also have a console in the browser, on the page of the server."
+#~ msgstr "Make sure that the address and the user name are correct, and that the server is on. Some server providers also have a console in the browser, on the page of the server."
 
 #: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "The server does not accept the password"
 msgstr "The server does not accept the password"
 
-#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
-msgid "Type it again. Nothing shows as you type. Some servers accept only a key: the page of the server provider says how to use it."
-msgstr "Type it again. Nothing shows as you type. Some servers accept only a key: the page of the server provider says how to use it."
+#~ msgid "Type it again. Nothing shows as you type. Some servers accept only a key: the page of the server provider says how to use it."
+#~ msgstr "Type it again. Nothing shows as you type. Some servers accept only a key: the page of the server provider says how to use it."
 
 #: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "Cloud Shell is a place to enter commands, on the page of Oracle."
@@ -76452,21 +76453,17 @@ msgstr "Select <0>Save</0>."
 msgid "Other ways to serve HTTPS"
 msgstr "Other ways to serve HTTPS"
 
-#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
-msgid "Find the address of the server, the user name, and the password or the key. Your server provider shows them."
-msgstr "Find the address of the server, the user name, and the password or the key. Your server provider shows them."
+#~ msgid "Find the address of the server, the user name, and the password or the key. Your server provider shows them."
+#~ msgstr "Find the address of the server, the user name, and the password or the key. Your server provider shows them."
 
-#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
-msgid "Open a terminal on your computer. On Windows, open PowerShell."
-msgstr "Open a terminal on your computer. On Windows, open PowerShell."
+#~ msgid "Open a terminal on your computer. On Windows, open PowerShell."
+#~ msgstr "Open a terminal on your computer. On Windows, open PowerShell."
 
-#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
-msgid "Enter this command, with your own user name in place of <0/> and the address of your server at the end: <1/>"
-msgstr "Enter this command, with your own user name in place of <0/> and the address of your server at the end: <1/>"
+#~ msgid "Enter this command, with your own user name in place of <0/> and the address of your server at the end: <1/>"
+#~ msgstr "Enter this command, with your own user name in place of <0/> and the address of your server at the end: <1/>"
 
-#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
-msgid "The first time, it wants to know if you trust the server. Enter <0/>. Then enter the password. Nothing appears on the screen as you type it."
-msgstr "The first time, it wants to know if you trust the server. Enter <0/>. Then enter the password. Nothing appears on the screen as you type it."
+#~ msgid "The first time, it wants to know if you trust the server. Enter <0/>. Then enter the password. Nothing appears on the screen as you type it."
+#~ msgstr "The first time, it wants to know if you trust the server. Enter <0/>. Then enter the password. Nothing appears on the screen as you type it."
 
 #: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
 msgid "A computer is easier for this than a phone. For a server at home, you can also use its own keyboard and screen."
@@ -76527,9 +76524,8 @@ msgstr "at duckdns.org: put it into the <0>current ip</0> box next to your name,
 msgid "in <0/> instead."
 msgstr "in <0/> instead."
 
-#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
-msgid "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another. If you press Enter with nothing pasted, the installer tells you the address to set yourself <2/>"
-msgstr "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another. If you press Enter with nothing pasted, the installer tells you the address to set yourself <2/>"
+#~ msgid "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another. If you press Enter with nothing pasted, the installer tells you the address to set yourself <2/>"
+#~ msgstr "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another. If you press Enter with nothing pasted, the installer tells you the address to set yourself <2/>"
 
 #: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "<0/> The installer prints the two records to create by hand in <1/>."
@@ -77178,9 +77174,8 @@ msgstr "For {0}:"
 msgid "Select a phone"
 msgstr "Select a phone"
 
-#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
-msgid "Select another app"
-msgstr "Select another app"
+#~ msgid "Select another app"
+#~ msgstr "Select another app"
 
 #: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
 msgid "Your server also needs a domain name. A free one is sufficient. The first server step has the full list."
@@ -77275,9 +77270,8 @@ msgstr "The app that comes with the sensor"
 msgid "Only for this version of the sensor: {0}"
 msgstr "Only for this version of the sensor: {0}"
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
-msgid "Nobody checked yet that this app can read this sensor."
-msgstr "Nobody checked yet that this app can read this sensor."
+#~ msgid "Nobody checked yet that this app can read this sensor."
+#~ msgstr "Nobody checked yet that this app can read this sensor."
 
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 msgid "A glucose display that you buy"
@@ -77404,6 +77398,7 @@ msgid "The permissions are:"
 msgstr "The permissions are:"
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Then set the permissions:"
 msgstr "Then set the permissions:"
 
@@ -77412,13 +77407,12 @@ msgid "No other permission is set. Make sure that this is correct, and then sele
 msgstr "No other permission is set. Make sure that this is correct, and then select “Create token”."
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Leave all other permissions at No access. Then select “Create token”."
 msgstr "Leave all other permissions at No access. Then select “Create token”."
 
-#. 0: name; 1: name
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "We could not confirm all that {0} reads, so this token gives only a small access. If data is missing in {1}, create a new token and set only that data to Read."
-msgstr "We could not confirm all that {0} reads, so this token gives only a small access. If data is missing in {1}, create a new token and set only that data to Read."
+#~ msgid "We could not confirm all that {0} reads, so this token gives only a small access. If data is missing in {1}, create a new token and set only that data to Read."
+#~ msgstr "We could not confirm all that {0} reads, so this token gives only a small access. If data is missing in {1}, create a new token and set only that data to Read."
 
 #. 0: name
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
@@ -77449,9 +77443,8 @@ msgstr "Nocturne says that a permission is above my own access"
 msgid "Ask the owner of the site to create this token."
 msgstr "Ask the owner of the site to create this token."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Nobody checked yet that CareLink gets new data without an app on a phone."
-msgstr "Nobody checked yet that CareLink gets new data without an app on a phone."
+#~ msgid "Nobody checked yet that CareLink gets new data without an app on a phone."
+#~ msgstr "Nobody checked yet that CareLink gets new data without an app on a phone."
 
 #. 0: site
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
@@ -77467,10 +77460,8 @@ msgstr "Nocturne has the lists “From your plan”, “Cloud services” and �
 msgid "Enter {0} and the key in NSClient V3 of AAPS. Open Config Builder, then Synchronization, and select NSClient V3. In its settings, the address is the Nightscout URL, and the key is the NS access token."
 msgstr "Enter {0} and the key in NSClient V3 of AAPS. Open Config Builder, then Synchronization, and select NSClient V3. In its settings, the address is the Nightscout URL, and the key is the NS access token."
 
-#. 0: site
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter {0} as URL, and the token as Access Token."
-msgstr "After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter {0} as URL, and the token as Access Token."
+#~ msgid "After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter {0} as URL, and the token as Access Token."
+#~ msgstr "After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter {0} as URL, and the token as Access Token."
 
 #. 0: site; 1: key; 2: name; 3: key
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
@@ -77837,9 +77828,8 @@ msgstr "Home Assistant refuses a glucose value that I log"
 msgid "The action nocturne.log_glucose takes 20 to 600 mg/dL, or 1.1 to 33.3 mmol/L. Without a unit, it reads the value as mg/dL."
 msgstr "The action nocturne.log_glucose takes 20 to 600 mg/dL, or 1.1 to 33.3 mmol/L. Without a unit, it reads the value as mg/dL."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "The first setup asks only for the address, and not for the token."
-msgstr "The first setup asks only for the address, and not for the token."
+#~ msgid "The first setup asks only for the address, and not for the token."
+#~ msgstr "The first setup asks only for the address, and not for the token."
 
 #~ msgid "LoopFollow says “OK” or “Connected” also when the token is wrong or missing. So open Home, and make sure that it shows a glucose number."
 #~ msgstr "LoopFollow says “OK” or “Connected” also when the token is wrong or missing. So open Home, and make sure that it shows a glucose number."
@@ -78129,20 +78119,16 @@ msgstr "An alert can fail when you sent the bot no message in the last 24 hours.
 msgid "Get alerts in more chat apps"
 msgstr "Get alerts in more chat apps"
 
-#. 0: sensor
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Nobody checked yet that Nocturne can read the {0}."
-msgstr "Nobody checked yet that Nocturne can read the {0}."
+#~ msgid "Nobody checked yet that Nocturne can read the {0}."
+#~ msgstr "Nobody checked yet that Nocturne can read the {0}."
 
 #. 0: sensor
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "Nocturne gets the readings of the {0} only from an app on a phone. A receiver or a reader is not sufficient."
 msgstr "Nocturne gets the readings of the {0} only from an app on a phone. A receiver or a reader is not sufficient."
 
-#. 0: account.name; 1: sensor
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Nobody checked yet that {0} gets the readings of the {1} without an app on a phone."
-msgstr "Nobody checked yet that {0} gets the readings of the {1} without an app on a phone."
+#~ msgid "Nobody checked yet that {0} gets the readings of the {1} without an app on a phone."
+#~ msgstr "Nobody checked yet that {0} gets the readings of the {1} without an app on a phone."
 
 #. 0: why
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
@@ -78161,15 +78147,11 @@ msgstr "Do not expect glucose from this sensor. You can enter single values by h
 msgid "No phone shows the readings now, and this plan can need the app of the sensor on a phone. Say first if an app reads the sensor."
 msgstr "No phone shows the readings now, and this plan can need the app of the sensor on a phone. Say first if an app reads the sensor."
 
-#. 0: sensor
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Nobody checked yet that Nocturne can read the {0} directly. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
-msgstr "Nobody checked yet that Nocturne can read the {0} directly. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
+#~ msgid "Nobody checked yet that Nocturne can read the {0} directly. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
+#~ msgstr "Nobody checked yet that Nocturne can read the {0} directly. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
 
-#. 0: sensor
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Nobody checked yet that Nocturne can read the {0} directly. You can set up a site now. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
-msgstr "Nobody checked yet that Nocturne can read the {0} directly. You can set up a site now. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
+#~ msgid "Nobody checked yet that Nocturne can read the {0} directly. You can set up a site now. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
+#~ msgstr "Nobody checked yet that Nocturne can read the {0} directly. You can set up a site now. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
 msgid "Set up Home Assistant"
@@ -78579,9 +78561,8 @@ msgstr "We are reading your settings. This can take a few minutes."
 msgid "We could not read your settings. Select a timezone."
 msgstr "We could not read your settings. Select a timezone."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number."
-msgstr "LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number."
+#~ msgid "LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number."
+#~ msgstr "LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number."
 
 #: src/routes/(authenticated)/settings/connectors/latest-records/+page.svelte
 msgid "Could not find this connection. It is possible that it was removed."
@@ -79516,9 +79497,8 @@ msgstr[1] "# data types read"
 msgid "This page does not have all the steps yet. Open the guide, select again, and then print this page."
 msgstr "This page does not have all the steps yet. Open the guide, select again, and then print this page."
 
-#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
-msgid "The steps on this page do not use them. Before you start, open the guide and select again."
-msgstr "The steps on this page do not use them. Before you start, open the guide and select again."
+#~ msgid "The steps on this page do not use them. Before you start, open the guide and select again."
+#~ msgstr "The steps on this page do not use them. Before you start, open the guide and select again."
 
 #: ../portal/src/lib/components/docs/setup-guide/PhoneNote.svelte
 msgid "Change this answer"
@@ -79567,7 +79547,7 @@ msgstr "If you continue, the guide asks you to select again."
 msgid "Decide later"
 msgstr "Decide later"
 
-#. 0: misfitText(guide.misfits, guide.reading.asker.helps)
+#. 0: misfitText(guide.blockers, guide.reading.asker.helps)
 #: ../portal/src/lib/components/docs/setup-guide/WelcomeBack.svelte
 msgid "{0} The guide asks you to select again. <0/>"
 msgstr "{0} The guide asks you to select again. <0/>"
@@ -79663,9 +79643,8 @@ msgstr "The apps and the phone do not match"
 msgid "The app and the phone do not match"
 msgstr "The app and the phone do not match"
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
-msgid "Nobody checked yet that this app can run this pump."
-msgstr "Nobody checked yet that this app can run this pump."
+#~ msgid "Nobody checked yet that this app can run this pump."
+#~ msgstr "Nobody checked yet that this app can run this pump."
 
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 msgid "Loop, Trio and AAPS run on a phone. If you use one of them, go back and select its phone. Then you can select the app in a later question."
@@ -79753,10 +79732,920 @@ msgstr "{0}, then Nocturne."
 msgid "After Nocturne: {0}."
 msgstr "After Nocturne: {0}."
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Only through Nightscout"
-msgstr "Only through Nightscout"
+#~ msgid "Only through Nightscout"
+#~ msgstr "Only through Nightscout"
+
+#~ msgid "No way to Nocturne yet"
+#~ msgstr "No way to Nocturne yet"
+
+#. 0: site
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In the first setup of LoopFollow, enter {0} as Site URL, and select Continue."
+msgstr "In the first setup of LoopFollow, enter {0} as Site URL, and select Continue."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "If LoopFollow shows “Add a token”, select “I have a token”, and enter the token."
+msgstr "If LoopFollow shows “Add a token”, select “I have a token”, and enter the token."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "If it does not, or if LoopFollow is already in use, open Menu, then Settings, and select Nightscout. Enter the same address as URL, and the token as Access Token."
+msgstr "If it does not, or if LoopFollow is already in use, open Menu, then Settings, and select Nightscout. Enter the same address as URL, and the token as Access Token."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "With an older Nocturne, LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number."
+msgstr "With an older Nocturne, LoopFollow says “OK” or “Connected” also when the token is missing. So open Home, and make sure that it shows a glucose number."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "LoopFollow still says that the site needs a token"
+msgstr "LoopFollow still says that the site needs a token"
+
+#: src/routes/(authenticated)/settings/appearance/+page.svelte
+msgid "Show unsmoothed points"
+msgstr "Show unsmoothed points"
+
+#: src/routes/(authenticated)/settings/appearance/+page.svelte
+msgid "When the chart shows a smoothed value, a faint point shows the value that the sensor read."
+msgstr "When the chart shows a smoothed value, a faint point shows the value that the sensor read."
+
+#. 0: params.id
+#: ../portal/src/routes/docs/videos/[id]/+page.server.ts
+msgid "Video not found: {0}"
+msgstr "Video not found: {0}"
+
+#: ../portal/src/lib/components/docs/Video.svelte
+msgid "See this video with its chapters"
+msgstr "See this video with its chapters"
+
+#: ../portal/src/lib/components/docs/VideoWatch.svelte
+msgid "Read more"
+msgstr "Read more"
+
+#. 0: clockTime(entry.duration)
+#: ../portal/src/lib/components/docs/VideoWatch.svelte
+msgid "Length {0}, without sound. Published <0/>."
+msgstr "Length {0}, without sound. Published <0/>."
+
+#: ../portal/src/lib/components/docs/VideoWatch.svelte
+msgid "Chapters"
+msgstr "Chapters"
+
+#: ../portal/src/lib/components/docs/computer/ComputerPicker.svelte
+msgid "Which computer do you use to install the app?"
+msgstr "Which computer do you use to install the app?"
+
+#: ../portal/src/lib/components/docs/computer/ComputerPicker.svelte
+msgid "This page has the steps for Windows, Mac and Linux. Use the ones with the name of your system."
+msgstr "This page has the steps for Windows, Mac and Linux. Use the ones with the name of your system."
+
+#. 0: computerName(computer.current)
+#: ../portal/src/lib/components/docs/computer/ComputerPicker.svelte
+msgid "The page shows only the steps for {0}."
+msgstr "The page shows only the steps for {0}."
+
+#: ../portal/src/lib/components/docs/computer/OpenTerminal.svelte
+msgid "Open the Start menu, type <0>PowerShell</0>, and press <1>Enter</1>."
+msgstr "Open the Start menu, type <0>PowerShell</0>, and press <1>Enter</1>."
+
+#: ../portal/src/lib/components/docs/computer/OpenTerminal.svelte
+msgid "Press <0>Cmd + Space</0>, type <1>Terminal</1>, and press <2>Return</2> (Enter)."
+msgstr "Press <0>Cmd + Space</0>, type <1>Terminal</1>, and press <2>Return</2> (Enter)."
+
+#: ../portal/src/lib/components/docs/computer/OpenTerminal.svelte
+msgid "Open the list of apps, type <0>Terminal</0>, and press <1>Enter</1>."
+msgstr "Open the list of apps, type <0>Terminal</0>, and press <1>Enter</1>."
+
+#: ../portal/src/lib/components/docs/computer/computer.svelte.ts
+msgid "Windows"
+msgstr "Windows"
+
+#: ../portal/src/lib/components/docs/computer/computer.svelte.ts
+msgid "Mac"
+msgstr "Mac"
+
+#: ../portal/src/lib/components/docs/computer/computer.svelte.ts
+msgid "Linux"
+msgstr "Linux"
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Type the commands in the window that is connected to the server."
+msgstr "Type the commands in the window that is connected to the server."
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Make sure that the address and the user name are correct, and that the server is on. If ssh does not work, look again for a console on the page of the hosting company."
+msgstr "Make sure that the address and the user name are correct, and that the server is on. If ssh does not work, look again for a console on the page of the hosting company."
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Type it again. Nothing shows as you type. Some servers accept only a key: the page of the hosting company says how to use it."
+msgstr "Type it again. Nothing shows as you type. Some servers accept only a key: the page of the hosting company says how to use it."
+
+#: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
+msgid "Stop the API, delete the encrypted keys and the data that only they can read, and start Nocturne again. When <0/> wants the password, type the value of <1/> from <2/>, and press <3>Enter</3>. If you changed <4/>, use that name in place of <5/> after <6/>. <7/>"
+msgstr "Stop the API, delete the encrypted keys and the data that only they can read, and start Nocturne again. When <0/> wants the password, type the value of <1/> from <2/>, and press <3>Enter</3>. If you changed <4/>, use that name in place of <5/> after <6/>. <7/>"
+
+#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+msgid "Open the console of the container of the <0/> service, and run this command. It deletes the encrypted keys and the data that only they can read. When <1/> wants the password, type the value of <2/> from the variables of your stack, and press <3>Enter</3>. If you changed <4/>, use that name in place of <5/> after <6/>. <7/>"
+msgstr "Open the console of the container of the <0/> service, and run this command. It deletes the encrypted keys and the data that only they can read. When <1/> wants the password, type the value of <2/> from the variables of your stack, and press <3>Enter</3>. If you changed <4/>, use that name in place of <5/> after <6/>. <7/>"
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "Find the address of the server, the user name, and the password or the key. The page of your hosting company shows them."
+msgstr "Find the address of the server, the user name, and the password or the key. The page of your hosting company shows them."
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "Open a terminal on your computer: <0/>"
+msgstr "Open a terminal on your computer: <0/>"
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "Enter this command, with your own user name in place of <0/> and the address of your server at the end. Then press <1>Enter</1>. <2/>"
+msgstr "Enter this command, with your own user name in place of <0/> and the address of your server at the end. Then press <1>Enter</1>. <2/>"
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "The first time, it wants to know if you trust the server. Enter <0/>. Wait until it wants the password. Then type the password, and press <1>Enter</1>. Nothing appears on the screen as you type it."
+msgstr "The first time, it wants to know if you trust the server. Enter <0/>. Wait until it wants the password. Then type the password, and press <1>Enter</1>. Nothing appears on the screen as you type it."
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "In the browser, with the console of your hosting company"
+msgstr "In the browser, with the console of your hosting company"
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "Many hosting companies have a console on the page of the server. Look for a button with a name such as <0>Console</0> or <1>Terminal</1>. If it wants a user name and a password, use those of the server. If you cannot paste into the console, use <2/>."
+msgstr "Many hosting companies have a console on the page of the server. Look for a button with a name such as <0>Console</0> or <1>Terminal</1>. If it wants a user name and a password, use those of the server. If you cannot paste into the console, use <2/>."
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "From your computer, with <0/>"
+msgstr "From your computer, with <0/>"
+
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
+msgid "How to connect to your server"
+msgstr "How to connect to your server"
+
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
+msgid "<0/> The installer asks early on for your DuckDNS token. Wait for that before you paste the token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another."
+msgstr "<0/> The installer asks early on for your DuckDNS token. Wait for that before you paste the token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another."
+
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
+msgid "Paste the commands, and press <0>Enter</0>. If <1/> wants a password, type the password of your user on the server, and press <2>Enter</2>. The password does not show while you type it."
+msgstr "Paste the commands, and press <0>Enter</0>. If <1/> wants a password, type the password of your user on the server, and press <2>Enter</2>. The password does not show while you type it."
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
+msgid "<0/> The installer asks early on for your DuckDNS token. Wait for that before you paste the token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another. If you press Enter with nothing pasted, the installer tells you the address to set yourself <2/>"
+msgstr "<0/> The installer asks early on for your DuckDNS token. Wait for that before you paste the token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another. If you press Enter with nothing pasted, the installer tells you the address to set yourself <2/>"
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
+msgid "After you paste it, press <0>Enter</0>."
+msgstr "After you paste it, press <0>Enter</0>."
+
+#: ../portal/src/lib/components/docs/setup-guide/ChapterDone.svelte
+msgid "Before the next part, do this in your plan"
+msgstr "Before the next part, do this in your plan"
+
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "It needs an answer first. <0/>"
+msgstr "It needs an answer first. <0/>"
+
+#. 0: formatList(asks.map((ask) => `“${guide.question(QUESTION_OF[ask]).title}”`))
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "Open the guide and answer: {0}"
+msgstr "Open the guide and answer: {0}"
+
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "The steps on this page do not use it, and they are complete without it."
+msgstr "The steps on this page do not use it, and they are complete without it."
+
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "The steps on this page do not use them."
+msgstr "The steps on this page do not use them."
+
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "The steps on this page do not use it."
+msgstr "The steps on this page do not use it."
+
+#. 0: guide.misfits.length > 1 ? "The steps on this page do not use them." \\: "The steps on this page do not use it."
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "{0} Before you start, open the guide and select again."
+msgstr "{0} Before you start, open the guide and select again."
+
+#. 0: product(account.what).name
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "Connect later: {0}"
+msgstr "Connect later: {0}"
+
+#. 0: product(account.what).name
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "Only for the glucose: {0}"
+msgstr "Only for the glucose: {0}"
+
+#. 0: product(account.what).name
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "Already covered: {0}"
+msgstr "Already covered: {0}"
+
+#: ../portal/src/lib/components/docs/setup-guide/PhoneNote.svelte
+msgid "Change this answer: which phone shows the readings"
+msgstr "Change this answer: which phone shows the readings"
+
+#: ../portal/src/lib/components/docs/setup-guide/PhoneNote.svelte
+msgid "Change this answer: which phone shows the glucose to the person who looks"
+msgstr "Change this answer: which phone shows the glucose to the person who looks"
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Open this step"
+msgstr "Open this step"
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Select another sensor app"
+msgstr "Select another sensor app"
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Connect later"
+msgstr "Connect later"
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Only for the glucose"
+msgstr "Only for the glucose"
+
+#. 0: text
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "{0} The plan is complete without it."
+msgstr "{0} The plan is complete without it."
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Not in this plan"
+msgstr "Not in this plan"
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Select other apps"
+msgstr "Select other apps"
+
+#: ../portal/src/lib/components/docs/setup-guide/WelcomeBack.svelte
+msgid "Your plan is still here. It starts with something to turn off in Nocturne."
+msgstr "Your plan is still here. It starts with something to turn off in Nocturne."
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "An Android app that sends the glucose of a sensor"
+msgstr "An Android app that sends the glucose of a sensor"
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Glucose, meter values, bolus insulin and carbs. The data can be hours late."
+msgstr "Glucose, meter values, bolus insulin and carbs. The data can be hours late."
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Glucose, meter values, bolus insulin, carbs and notes"
+msgstr "Glucose, meter values, bolus insulin, carbs and notes"
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "A different Nocturne site of the same person, with its data, such as sleep and heart rate"
+msgstr "A different Nocturne site of the same person, with its data, such as sleep and heart rate"
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "The food that you log. You can add it to carbs that Nocturne has."
+msgstr "The food that you log. You can add it to carbs that Nocturne has."
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Steps, heart rate, weight, sleep, meals and drinks"
+msgstr "Steps, heart rate, weight, sleep, meals and drinks"
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Sleep, heart rate and steps, from a file that you get from Oura"
+msgstr "Sleep, heart rate and steps, from a file that you get from Oura"
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Nothing else"
+msgstr "Nothing else"
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Do you use any of these too?"
+msgstr "Do you use any of these too?"
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Each one can add data to Nocturne. You do not need any of them."
+msgstr "Each one can add data to Nocturne. You do not need any of them."
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "If you do not know these names, select “Nothing else”. The plan is complete without them."
+msgstr "If you do not know these names, select “Nothing else”. The plan is complete without them."
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "You can add one on any day after the setup."
+msgstr "You can add one on any day after the setup."
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Bolus insulin is a dose for a meal or a correction."
+msgstr "Bolus insulin is a dose for a meal or a correction."
+
+#. 0: product(asker.onServer).name
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "{0} works only if the server has it turned on. Your answer tells the guide who does that."
+msgstr "{0} works only if the server has it turned on. Your answer tells the guide who does that."
+
+#. 0: product(asker.onServer).name
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Without an answer, the plan cannot say who turns on {0}."
+msgstr "Without an answer, the plan cannot say who turns on {0}."
 
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "No way to Nocturne yet"
-msgstr "No way to Nocturne yet"
+msgid "The address and the secret of Gluroo Global Connect"
+msgstr "The address and the secret of Gluroo Global Connect"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The address of the other Nocturne site, and a person who can sign in there"
+msgstr "The address of the other Nocturne site, and a person who can sign in there"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The sign-in for the Oura account"
+msgstr "The sign-in for the Oura account"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "This plan cannot make an alert for a low or a high glucose. The glucose alerts of Nocturne need the readings of a sensor."
+msgstr "This plan cannot make an alert for a low or a high glucose. The glucose alerts of Nocturne need the readings of a sensor."
+
+#~ msgid "Nobody checked this yet"
+#~ msgstr "Nobody checked this yet"
+
+#. 0: name; 1: instead
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The service of {0} ends, so this guide does not connect it. The date can be different in each country. {1} takes its place."
+msgstr "The service of {0} ends, so this guide does not connect it. The date can be different in each country. {1} takes its place."
+
+#. 0: instead
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "If CamAPS FX runs the pump now, select CamAPS FX at “What runs the pump?”. The plan then connects {0}."
+msgstr "If CamAPS FX runs the pump now, select CamAPS FX at “What runs the pump?”. The plan then connects {0}."
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "To keep the old data, copy it before the service ends. In Connectors & apps of Nocturne, add {0} and use “Fill in missing history”."
+msgstr "To keep the old data, copy it before the service ends. In Connectors & apps of Nocturne, add {0} and use “Fill in missing history”."
+
+#~ msgid "It waits, because nobody checked yet that Nocturne can get this insulin."
+#~ msgstr "It waits, because nobody checked yet that Nocturne can get this insulin."
+
+#~ msgid "Nobody checked yet that Nocturne can get this data."
+#~ msgstr "Nobody checked yet that Nocturne can get this data."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "With both on, a dose or a meal can count two times."
+msgstr "With both on, a dose or a meal can count two times."
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "If only {0} has the glucose now, leave only “Sync glucose” on until another source shows a reading."
+msgstr "If only {0} has the glucose now, leave only “Sync glucose” on until another source shows a reading."
+
+#. 0: productOf(doses).name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0} does not send therapy settings, so enter them in Nocturne."
+msgstr "{0} does not send therapy settings, so enter them in Nocturne."
+
+#. 0: productOf(doses).name; 1: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In this plan, {0} sends the insulin and the carbs, and no source has the glucose. Connect {1} only for the glucose."
+msgstr "In this plan, {0} sends the insulin and the carbs, and no source has the glucose. Connect {1} only for the glucose."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Leave only “Sync glucose” on, and turn off all the other switches that start with “Sync”. If they are on, a dose or a meal can count two times."
+msgstr "Leave only “Sync glucose” on, and turn off all the other switches that start with “Sync”. If they are on, a dose or a meal can count two times."
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nightscout can send the same data for now. Connect {0} only after the step “Turn the Nightscout connection off”."
+msgstr "Nightscout can send the same data for now. Connect {0} only after the step “Turn the Nightscout connection off”."
+
+#. 0: name; 1: TWICE(); 2: ONLY_ONE(name)
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Is {0} on in Nocturne already? Then turn it off until that step. {1} {2}"
+msgstr "Is {0} on in Nocturne already? Then turn it off until that step. {1} {2}"
+
+#. 0: names; 1: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In this plan, {0} sends the glucose, the insulin and the carbs. Do not connect {1}."
+msgstr "In this plan, {0} sends the glucose, the insulin and the carbs. Do not connect {1}."
+
+#. 0: names; 1: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In this plan, {0} send the glucose, the insulin and the carbs. Do not connect {1}."
+msgstr "In this plan, {0} send the glucose, the insulin and the carbs. Do not connect {1}."
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The meter values and the notes of {0} then do not come to Nocturne."
+msgstr "The meter values and the notes of {0} then do not come to Nocturne."
+
+#. 0: name; 1: productOf(doses).name; 2: TWICE(); 3: ONLY_ONE(name)
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Is {0} on in Nocturne already? Then turn it off before you connect {1}. {2} {3}"
+msgstr "Is {0} on in Nocturne already? Then turn it off before you connect {1}. {2} {3}"
+
+#. 0: name; 1: other; 2: TWICE()
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0} is on in Nocturne. In this plan, the doses come from {1}. {2}"
+msgstr "{0} is on in Nocturne. In this plan, the doses come from {1}. {2}"
+
+#. 0: alarmSources(reader)
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Keep the alarms of {0} on."
+msgstr "Keep the alarms of {0} on."
+
+#. 0: other
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Until {0} is connected, Nocturne shows no new doses."
+msgstr "Until {0} is connected, Nocturne shows no new doses."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "This changes nothing on the pump."
+msgstr "This changes nothing on the pump."
+
+#. 0: other
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Do this on the day that you connect {0}, before you connect it"
+msgstr "Do this on the day that you connect {0}, before you connect it"
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Do this now"
+msgstr "Do this now"
+
+#. 0: productOf(source).name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Leave it on until the first reading from {0} shows."
+msgstr "Leave it on until the first reading from {0} shows."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Then turn the connection off in Nocturne. The Nightscout site can stay on."
+msgstr "Then turn the connection off in Nocturne. The Nightscout site can stay on."
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Then turn {0} off in Nocturne."
+msgstr "Then turn {0} off in Nocturne."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "This plan tells you when."
+msgstr "This plan tells you when."
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Turn off the insulin and the carbs of {0}"
+msgstr "Turn off the insulin and the carbs of {0}"
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Do the step about the sign-in of {0} again. Change only the switches, and save."
+msgstr "Do the step about the sign-in of {0} again. Change only the switches, and save."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The step about the sign-in opens. Change only the switches, and save."
+msgstr "The step about the sign-in opens. Change only the switches, and save."
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Leave only the glucose of {0} on"
+msgstr "Leave only the glucose of {0} on"
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open {0} in Nocturne. Leave only “Sync glucose” on, and turn off all the other switches that start with “Sync”."
+msgstr "Open {0} in Nocturne. Leave only “Sync glucose” on, and turn off all the other switches that start with “Sync”."
+
+#. 0: it; 1: productOf(glucose).name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Do not turn {0} off before the first reading from {1} shows. Until then, no other source has the glucose."
+msgstr "Do not turn {0} off before the first reading from {1} shows. Until then, no other source has the glucose."
+
+#. 0: it
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "No other source in this plan has the glucose, so do not turn {0} off."
+msgstr "No other source in this plan has the glucose, so do not turn {0} off."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Only “Sync glucose” is on now"
+msgstr "Only “Sync glucose” is on now"
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Turn on the switches of {0} again"
+msgstr "Turn on the switches of {0} again"
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "For an earlier plan, you turned off some switches of {0}. This plan needs them on."
+msgstr "For an earlier plan, you turned off some switches of {0}. This plan needs them on."
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open {0} in Nocturne, and make sure that all the switches that start with “Sync” are on."
+msgstr "Open {0} in Nocturne, and make sure that all the switches that start with “Sync” are on."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "All the switches are on now"
+msgstr "All the switches are on now"
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The Nightscout connection is still on"
+msgstr "The Nightscout connection is still on"
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0} is still on"
+msgstr "{0} is still on"
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Only the glucose of {0} is on in Nocturne"
+msgstr "Only the glucose of {0} is on in Nocturne"
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "For later"
+msgstr "For later"
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Turn {0} off in Nocturne"
+msgstr "Turn {0} off in Nocturne"
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0} is on in Nocturne, and this plan does not use it. Another source shows the glucose, so you do not need the same readings twice."
+msgstr "{0} is on in Nocturne, and this plan does not use it. Another source shows the glucose, so you do not need the same readings twice."
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne then gets no insulin and no carbs from {0}."
+msgstr "Nocturne then gets no insulin and no carbs from {0}."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "It is off now"
+msgstr "It is off now"
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Did a person enter the therapy settings in Nocturne by hand? Then turn “Sync profiles” off too. If it is on, the settings from here take their place."
+msgstr "Did a person enter the therapy settings in Nocturne by hand? Then turn “Sync profiles” off too. If it is on, the settings from here take their place."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "If Nightscout does not have this data, do not expect it in Nocturne until Nightscout is off."
+msgstr "If Nightscout does not have this data, do not expect it in Nocturne until Nightscout is off."
+
+#. 0: then
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Later, the step “Turn the Nightscout connection off” says what to turn on again. If that connection is off already, {0}"
+msgstr "Later, the step “Turn the Nightscout connection off” says what to turn on again. If that connection is off already, {0}"
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Make sure that all the switches that start with “Sync” are on."
+msgstr "Make sure that all the switches that start with “Sync” are on."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "If it also comes from here, a dose or a meal can count two times."
+msgstr "If it also comes from here, a dose or a meal can count two times."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "If it also comes from here, a dose can count two times."
+msgstr "If it also comes from here, a dose can count two times."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "If it also comes from here, a meal can count two times."
+msgstr "If it also comes from here, a meal can count two times."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "You do not need the same readings from two places."
+msgstr "You do not need the same readings from two places."
+
+#. 0: switchesOf(product, (goesWith) => !isOff(goesWith))
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Before you save, leave only {0} on. Turn off all the other switches that start with “Sync”."
+msgstr "Before you save, leave only {0} on. Turn off all the other switches that start with “Sync”."
+
+#. 0: productOf(product).name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne then gets only the glucose from {0}, and no insulin, carbs, meter values or notes."
+msgstr "Nocturne then gets only the glucose from {0}, and no insulin, carbs, meter values or notes."
+
+#. 0: from; 1: twice
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The other data comes from {0}. {1}"
+msgstr "The other data comes from {0}. {1}"
+
+#. 0: switchesOf(product, isOff); 1: from; 2: twice
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Before you save, turn off {0}. This data comes from {1}. {2}"
+msgstr "Before you save, turn off {0}. This data comes from {1}. {2}"
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Make sure that all the other “Sync” switches are on."
+msgstr "Make sure that all the other “Sync” switches are on."
+
+#. 0: productOf(glucose).name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Leave “Sync glucose” on until the first reading from {0} shows. Then turn it off too."
+msgstr "Leave “Sync glucose” on until the first reading from {0} shows. Then turn it off too."
+
+#. 0: productOf(before).name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Do the next steps on the same day. Until {0} is on, Nocturne gets no insulin and no carbs."
+msgstr "Do the next steps on the same day. Until {0} is on, Nocturne gets no insulin and no carbs."
+
+#. 0: name; 1: but
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Then open {0} in Nocturne. Turn on all the switches that start with “Sync”{1}. Until now, this data could come only from Nightscout."
+msgstr "Then open {0} in Nocturne. Turn on all the switches that start with “Sync”{1}. Until now, this data could come only from Nightscout."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "After that, look at the therapy settings in Nocturne. Make sure that they are the same as the ones that you use now."
+msgstr "After that, look at the therapy settings in Nocturne. Make sure that they are the same as the ones that you use now."
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0} does not send therapy settings. When they change, enter them in Nocturne."
+msgstr "{0} does not send therapy settings. When they change, enter them in Nocturne."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Create a token on the other Nocturne site"
+msgstr "Create a token on the other Nocturne site"
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The other site must have the data of the same person as your site. Do not connect the site of a different person."
+msgstr "The other site must have the data of the same person as your site. Do not connect the site of a different person."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "A token is a password for one app. With it, your site can read the other site."
+msgstr "A token is a password for one app. With it, your site can read the other site."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open the other site and sign in there. In Connectors & apps, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”."
+msgstr "Open the other site and sign in there. In Connectors & apps, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Enter a label, such as the name of your site."
+msgstr "Enter a label, such as the name of your site."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "A token with a button to copy it, on the other site."
+msgstr "A token with a button to copy it, on the other site."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "I cannot sign in on the other site"
+msgstr "I cannot sign in on the other site"
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Ask a person who can sign in there to create the token. Give the token only to your own site."
+msgstr "Ask a person who can sign in there to create the token. Give the token only to your own site."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Create a new one on the other site, and revoke the old one."
+msgstr "Create a new one on the other site, and revoke the old one."
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Enter the address and the secret of {0}"
+msgstr "Enter the address and the secret of {0}"
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In Gluroo, open “Connections”, and then “DIY / Nightscout (Loop)”. Generate the credentials there: they are the address and the secret. If you cannot find this page, open “Menu”, “Settings”, and then “Gluroo Global Connect Nightscout”."
+msgstr "In Gluroo, open “Connections”, and then “DIY / Nightscout (Loop)”. Generate the credentials there: they are the address and the secret. If you cannot find this page, open “Menu”, “Settings”, and then “Gluroo Global Connect Nightscout”."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In Nocturne, enter the address in “URL” and the secret in “API secret”. Do not enter them in this guide."
+msgstr "In Nocturne, enter the address in “URL” and the secret in “API secret”. Do not enter them in this guide."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Copy the address and the secret of Gluroo Global Connect again. Make sure that there is no space before or after them."
+msgstr "Copy the address and the secret of Gluroo Global Connect again. Make sure that there is no space before or after them."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Enter the address and the token of the other site"
+msgstr "Enter the address and the token of the other site"
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In “URL”, enter the address of the other site, and in “Access token” the token that you made there. Enter them only in Nocturne, and not in this guide."
+msgstr "In “URL”, enter the address of the other site, and in “Access token” the token that you made there. Enter them only in Nocturne, and not in this guide."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open the other site in the browser and copy its address again. Then create a new token there, and enter it."
+msgstr "Open the other site in the browser and copy its address again. Then create a new token there, and enter it."
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "In the settings of {0}, open “API Upload (REST)” and turn on “Enabled”."
+msgstr "In the settings of {0}, open “API Upload (REST)” and turn on “Enabled”."
+
+#. 0: uploaderAddress(reader.site); 1: key
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Enter the key and the address as “Base URL”, in one line: {0}. Write {1} in the place of KEY."
+msgstr "Enter the key and the address as “Base URL”, in one line: {0}. Write {1} in the place of KEY."
+
+#. 0: uploaderAddress(EXAMPLE_SITE); 1: key
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Enter the key and the address as “Base URL”, in one line. For example: {0}. Write {1} in the place of KEY, and the address of your Nocturne site in the place of home.example.com."
+msgstr "Enter the key and the address as “Base URL”, in one line. For example: {0}. Write {1} in the place of KEY, and the address of your Nocturne site in the place of home.example.com."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "If a pump or an app also records the carbs, leave “Count meals as carbs” off. With it on, a meal can count two times."
+msgstr "If a pump or an app also records the carbs, leave “Count meals as carbs” off. With it on, a meal can count two times."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne does not accept it"
+msgstr "Nocturne does not accept it"
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Go back one step, and save the data of the account again."
+msgstr "Go back one step, and save the data of the account again."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Copy the history of MyLife Cloud"
+msgstr "Copy the history of MyLife Cloud"
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "MyLife Cloud ends, and you cannot get its history after that."
+msgstr "MyLife Cloud ends, and you cannot get its history after that."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Add the MyLife connector, and use Fill in missing history."
+msgstr "Add the MyLife connector, and use Fill in missing history."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open MyLife in Nocturne"
+msgstr "Open MyLife in Nocturne"
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "MyLife Cloud does not answer"
+msgstr "MyLife Cloud does not answer"
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Request an export from {0}"
+msgstr "Request an export from {0}"
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "An export is a file with all the data. Sign in on the page of Oura, and request a data export."
+msgstr "An export is a file with all the data. Sign in on the page of Oura, and request a data export."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Oura can need some hours to make it. Until the file is ready, select “Leave this part for later”."
+msgstr "Oura can need some hours to make it. Until the file is ready, select “Leave this part for later”."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open the export page of Oura"
+msgstr "Open the export page of Oura"
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "A file that you can download. Its name ends with .zip."
+msgstr "A file that you can download. Its name ends with .zip."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Download the ZIP file, and do not unpack it. Then open Oura in Nocturne, select the file, and select “Import”."
+msgstr "Download the ZIP file, and do not unpack it. Then open Oura in Nocturne, select the file, and select “Import”."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The import stopped before the end"
+msgstr "The import stopped before the end"
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Import the same file again. Nocturne keeps what it has, and does not add it two times."
+msgstr "Import the same file again. Nocturne keeps what it has, and does not add it two times."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Select “Connect Google Health”. Select the Google account, and allow Nocturne to read the data."
+msgstr "Select “Connect Google Health”. Select the Google account, and allow Nocturne to read the data."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Then select the data that you want in Nocturne, and “Save selection and import”."
+msgstr "Then select the data that you want in Nocturne, and “Save selection and import”."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Change only these settings. Do not change a therapy setting."
+msgstr "Change only these settings. Do not change a therapy setting."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The Base URL, before you write the key"
+msgstr "The Base URL, before you write the key"
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0} accepts the Base URL, and shows no error."
+msgstr "{0} accepts the Base URL, and shows no error."
+
+#. 0: name; 1: listed
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne shows the readings of {0} with the name {1}."
+msgstr "Nocturne shows the readings of {0} with the name {1}."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne offers to add the food to carbs that it already has. The food does not add carbs by itself."
+msgstr "Nocturne offers to add the food to carbs that it already has. The food does not add carbs by itself."
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Look at the page of {0} in Nocturne. Make sure that what you entered is correct. Then look again."
+msgstr "Look at the page of {0} in Nocturne. Make sure that what you entered is correct. Then look again."
+
+#. 0: names(waiting)
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0} needs an answer first."
+msgstr "{0} needs an answer first."
+
+#. 0: names(waiting)
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0} need an answer first."
+msgstr "{0} need an answer first."
+
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
+msgid "Needs an answer first"
+msgstr "Needs an answer first"
+
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
+msgid "After Nightscout is off"
+msgstr "After Nightscout is off"
+
+#: src/lib/components/alerts/ruleRefusal.svelte.ts
+msgid "This alert changed after you opened it. Load the alert again, then make sure that it has your changes."
+msgstr "This alert changed after you opened it. Load the alert again, then make sure that it has your changes."
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "Failed to load the alert. Try again."
+msgstr "Failed to load the alert. Try again."
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "Load alert again"
+msgstr "Load alert again"
+
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "You can stop here, or do the rest on another day."
+msgstr "You can stop here, or do the rest on another day."
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "It is possible that this app cannot run this pump. Select it only if it runs the pump now."
+msgstr "It is possible that this app cannot run this pump. Select it only if it runs the pump now."
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Nocturne may not get glucose from it directly."
+msgstr "Nocturne may not get glucose from it directly."
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "It is possible that this app cannot read this sensor. Select it only if it shows the readings now."
+msgstr "It is possible that this app cannot read this sensor. Select it only if it shows the readings now."
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "The guide has no sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
+msgstr "The guide has no sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
+
+#. 0: name; 1: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "This token gives only a small access, and {0} may need more. If data is missing in {1}, create a new token and set only that data to Read."
+msgstr "This token gives only a small access, and {0} may need more. If data is missing in {1}, create a new token and set only that data to Read."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "CareLink may not get new data without an app on a phone. Connect CareLink as the plan says. If no data arrives, go on with another part of the plan."
+msgstr "CareLink may not get new data without an app on a phone. Connect CareLink as the plan says. If no data arrives, go on with another part of the plan."
+
+#. 0: names(notYet)
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne has no way for {0} yet. The other parts work without it."
+msgstr "Nocturne has no way for {0} yet. The other parts work without it."
+
+#. 0: names(notYet)
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne has no way for {0} yet. The other parts work without them."
+msgstr "Nocturne has no way for {0} yet. The other parts work without them."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "You saw the first reading."
+msgstr "You saw the first reading."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Only if Nightscout has it"
+msgstr "Only if Nightscout has it"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne may not get its data"
+msgstr "Nocturne may not get its data"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "It waits, because Nocturne may not get this insulin."
+msgstr "It waits, because Nocturne may not get this insulin."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne can get this data only from Nightscout for now. If Nightscout does not have it, do not expect it in Nocturne. Keep Nightscout on."
+msgstr "Nocturne can get this data only from Nightscout for now. If Nightscout does not have it, do not expect it in Nocturne. Keep Nightscout on."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne may not get this data, so do not expect it in Nocturne."
+msgstr "Nocturne may not get this data, so do not expect it in Nocturne."
+
+#. 0: sensor
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne may not get glucose from the {0}."
+msgstr "Nocturne may not get glucose from the {0}."
+
+#. 0: account.name; 1: sensor
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "{0} may not get the readings of the {1} without an app on a phone."
+msgstr "{0} may not get the readings of the {1} without an app on a phone."
+
+#. 0: sensor
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne may not get glucose from the {0} directly. If no other app or account sends its glucose to Nocturne, do not expect glucose from this sensor."
+msgstr "Nocturne may not get glucose from the {0} directly. If no other app or account sends its glucose to Nocturne, do not expect glucose from this sensor."
+
+#. 0: sensor
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne may not get glucose from the {0} directly. If no other app or account sends its glucose to Nocturne, do not expect glucose from this sensor. You can set up a site now."
+msgstr "Nocturne may not get glucose from the {0} directly. If no other app or account sends its glucose to Nocturne, do not expect glucose from this sensor. You can set up a site now."

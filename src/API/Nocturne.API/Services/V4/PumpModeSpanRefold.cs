@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Jobs;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Repositories;
@@ -54,16 +55,6 @@ internal static class PumpModeSpanRefold
     /// <summary>The <see cref="JobCursor.At"/> of a window reset with nothing folded yet.</summary>
     public static readonly DateTimeOffset ResetDone = DateTimeOffset.UnixEpoch;
 
-    /// <summary>The jobs that rebuild pump-mode spans, whose runs count together against <see cref="MaxConcurrency"/>.</summary>
-    public const string ConcurrencyGroup = "pump-mode-span-refolds";
-
-    /// <summary>
-    /// The most runs of <see cref="ConcurrencyGroup"/> one process holds at once. A rebuild's row is due again
-    /// as each run ends, so it is due before the rows of the recurring jobs, and the claim takes the longest
-    /// due first: uncapped, tenants mid-rebuild would hold every slot the connectors and the alert sweep need.
-    /// </summary>
-    public const int MaxConcurrency = 2;
-
     /// <summary>The most records a run of <see cref="RunAsync"/> folds again, unless a job sets fewer.</summary>
     public const int InputsPerRun = 10_000;
 
@@ -98,7 +89,7 @@ internal static class PumpModeSpanRefold
     /// is still to run for the tenant; null when none is.
     /// </summary>
     /// <remarks>
-    /// <see cref="ConcurrencyGroup"/> caps runs per process, not per tenant, and the runs of two rebuilds of one
+    /// <see cref="BackfillJobs.ConcurrencyGroup"/> caps runs per process, not per tenant, and the runs of two rebuilds of one
     /// tenant can interleave: one's reset between the other's reset and folds deletes the rows those folds wrote,
     /// and the user's edits are then carried from those rows. Each rebuild finishes once and is never due again,
     /// so one that waits for the others runs alone once it starts. No rebuild may wait for one that waits for it.

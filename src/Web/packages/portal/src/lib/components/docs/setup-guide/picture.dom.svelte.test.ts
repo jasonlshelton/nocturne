@@ -24,6 +24,7 @@ const ANSWERS: Partial<Record<QuestionId, string[]>> = {
   places: ["bed"],
   displays: ["clock"],
   people: ["nobody"],
+  more: ["nothing"],
   hosting: ["hosted"],
 };
 const answer = (more: typeof ANSWERS = {}) => {
@@ -134,13 +135,14 @@ describe("the lines", () => {
     expect(drawn()["t:slim X2"]).toEqual([true, true]);
   });
 
-  it("are solid on the whole way of the glucose while nobody said what runs the pump", () => {
+  it("are solid on the way of the glucose, and the pump has none while nobody said what runs it", () => {
     answer({ glucose: ["guardian-4"], app: ["maker-app"], pump: ["minimed-780g"], runner: [] });
     finishAll();
     expect(guide.glucoseShows).toBe(true);
     const after = drawn();
     expect(after["Guardian 4"]).toEqual([true, true]);
-    expect(after["MiniMed 780G"]).toEqual([true, true]);
+    // Only the line of the sensor goes past it.
+    expect(after["MiniMed 780G"]).toEqual([false, true]);
   });
 
   it("do not join a part that has no way to Nocturne", () => {
@@ -157,7 +159,7 @@ describe("the lines", () => {
     guide.answer("start", ["nightscout"]);
     flushSync();
     expect(lines().slice(0, 3)).toEqual([0, 0, 2]);
-    expect(text()).toContain("Only through Nightscout");
+    expect(text()).toContain("Only if Nightscout has it");
   });
 
   it("draw from the sensor to Nocturne", () => {

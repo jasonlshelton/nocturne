@@ -21,13 +21,20 @@
   import PhoneNote from "./PhoneNote.svelte";
   import {
     answerElsewhere,
+    endingService,
     noAnswerText,
     phoneFor,
     phoneQuestion,
     searched,
   } from "./questions.svelte.js";
   import SetupPicture from "./SetupPicture.svelte";
-  import { chapterTitle, phoneReason, shortListText, type PhoneReason } from "./text.svelte.js";
+  import {
+    chapterTitle,
+    endingText,
+    phoneReason,
+    shortListText,
+    type PhoneReason,
+  } from "./text.svelte.js";
   import { QUESTION_IDS, type Option, type QuestionId } from "./types.js";
 
   interface Props {
@@ -54,11 +61,14 @@
       current.options.some((option) => option.id === answer)
     )
   );
+  /** A person with a chat app says who runs their site, because that person sets up the bot. */
+  const isForBot = () =>
+    id === "hosting" && guide.reading.asker.hasSite && guide.reading.asker.chats.length > 0;
   /** The part asks it now, and nobody changes an old answer. */
   const asked = untrack(
     () =>
       (id === "chat" && (guide.asksChat || guide.asksHosting)) ||
-      (id === "hosting" && guide.reading.asker.hasSite && !guide.answered(id))
+      (isForBot() && !guide.answered(id))
   );
   /** The phone of an earlier answer, for a question about apps. */
   const reasonFor = (question: QuestionId): PhoneReason | undefined => {
@@ -107,6 +117,10 @@
     !isSearch || shown.length > 0 || foundOther.length > 0
       ? undefined
       : answerElsewhere(id, query, guide.reading.asker)
+  );
+
+  const ending = $derived(
+    isSearch && shown.length === 0 && !elsewhere ? endingService(query) : undefined
   );
 
   /** What a search found for another phone, here or at another question. */
@@ -170,11 +184,7 @@
       open({ kind: "question", id: next });
       return;
     }
-    // A person with a site says who runs it only for the bot.
-    const step =
-      id === "chat" || (id === "hosting" && guide.reading.asker.hasSite)
-        ? guide.chatStep()
-        : undefined;
+    const step = id === "chat" || isForBot() ? guide.chatStep() : undefined;
     const alerts = guide.plan.chapters.find((chapter) => chapter.id === "alerts");
     if (step && addsSteps) open({ kind: "step", id: step.id, stuck: false });
     else if (asked && alerts && guide.finished(alerts)) endPart(alerts);
@@ -253,7 +263,10 @@
 </script>
 
 {#snippet content(option: Option)}
-  <span class="flex items-center gap-3 pr-7">
+  <!-- With very large text on a phone, the words go below the logo and have the whole card. -->
+  <span
+    class="flex items-center gap-3 pr-7 @max-[18rem]:flex-col @max-[18rem]:items-start @max-[18rem]:pr-0"
+  >
     {#if option.logo || option.icon}
       <span data-tile><NodeTile node={option} /></span>
     {/if}
@@ -392,7 +405,8 @@
     <!-- Below a long list, nobody finds it. -->
     {#if isLong}{@render unsure()}{/if}
 
-    <div class="mt-6">
+    <!-- A container, so that the cards follow the room that they have, also beside the picture. -->
+    <div class="@container mt-6">
       <!-- The region is there before its text, so that a screen reader says the text. -->
       <div aria-live="polite" data-no-answer>
         {#if found}
@@ -405,6 +419,10 @@
           <p class="max-w-prose text-muted-foreground">
             {elsewhere.title} is an answer to a different question: “{elsewhere.question}”
           </p>
+        {:else if ending}
+          <div class="max-w-prose space-y-2 text-muted-foreground">
+            {#each endingText(ending) as line (line)}<p>{line}</p>{/each}
+          </div>
         {:else if shown.length === 0}
           <p class="max-w-prose text-muted-foreground">{noAnswerText(id)}</p>
         {/if}
@@ -421,7 +439,7 @@
               {#if group}
                 <h2 class="mb-2 text-sm font-medium text-muted-foreground">{group}</h2>
               {/if}
-              <div class="grid gap-3 sm:grid-cols-2">
+              <div class="grid gap-3 @min-[36rem]:grid-cols-2">
                 {#each shown.filter((option) => option.group === group) as option (option.id)}
                   <label
                     for="{uid}-{option.id}"
@@ -463,7 +481,7 @@
           onkeydown={selectFocused}
           aria-labelledby="guide-heading"
           aria-describedby={describedBy}
-          class={shown.length >= LONG ? "sm:grid-cols-2" : ""}
+          class={shown.length >= LONG ? "@min-[36rem]:grid-cols-2" : ""}
         >
           {#each shown as option (option.id)}
             <ChoiceCard value={option.id} id="{uid}-card-{option.id}" stillWash>

@@ -23,13 +23,14 @@ export function needText(
     "twiist-follower": "The account that follows the person who wears the pump",
     "glooko-account": "The Glooko account that gets the data of the pump",
     "tidepool-account": "The Tidepool account",
-    "gluroo-secret": "The Gluroo Global Connect secret",
+    "gluroo-secret": "The address and the secret of Gluroo Global Connect",
     "nightscout-secret": "The address and the API secret of the Nightscout site",
     "app-shows-glucose": `${product} on the phone, and it shows the glucose`,
-    "other-nocturne-token": "The address of the other Nocturne site and an access token from it",
+    "other-nocturne-token":
+      "The address of the other Nocturne site, and a person who can sign in there",
     "myfitnesspal-account": "The MyFitnessPal account",
     "google-account": "The Google account that has the Google Health data",
-    "oura-export": "A data export from Oura",
+    "oura-export": "The sign-in for the Oura account",
     "home-assistant": `Home Assistant ${HOME_ASSISTANT.marketplaceFrom} or later, an administrator account in it, and a GitHub account. Or an older version with HACS`,
     "amazon-developer": "An Amazon developer account, which is free",
     "webhook-receiver": "A tool with a public address that accepts webhooks",
@@ -59,7 +60,7 @@ export function limitText(limit: LimitId): string {
     "tv-store-pending":
       "Until the app is in Samsung's store, you must build it on a computer and install it from there. It needs a Samsung TV from 2022 or later.",
     "no-glucose-alerts":
-      "Nocturne cannot alert you about a low or a high glucose here. Its glucose alerts need the readings of a sensor.",
+      "This plan cannot make an alert for a low or a high glucose. The glucose alerts of Nocturne need the readings of a sensor.",
     "message-window":
       "An alert can fail when you sent the bot no message in the last 24 hours. The server can prevent this with an alert template.",
     "service-ends": "This service ends, and you cannot get its history after the end.",
@@ -102,26 +103,42 @@ export function coveredText(what: string, by: string): string {
   return `${by} sends this data. You do not need to connect ${what}.`;
 }
 
-/** Under a sensor or a pump of the picture that Nocturne cannot get data from. */
+/** Under a sensor or a pump of the picture that no known way connects, in the words of the plan. */
 export const noWayDetail = (fromNightscout: boolean) =>
-  fromNightscout ? "Only through Nightscout" : "No way to Nocturne yet";
+  fromNightscout ? "Only if Nightscout has it" : "Nocturne may not get its data";
+
+/** For a search for a service that no question offers, because it ends. */
+export const endingText = ({ name, instead }: { name: string; instead: string }) => [
+  `The service of ${name} ends, so this guide does not connect it. The date can be different in each country. ${instead} takes its place.`,
+  `If CamAPS FX runs the pump now, select CamAPS FX at “What runs the pump?”. The plan then connects ${instead}.`,
+  `To keep the old data, copy it before the service ends. In Connectors & apps of Nocturne, add ${name} and use “Fill in missing history”.`,
+];
 
 /** What the lines and the words of the picture mean. */
 export const legendText = () =>
   "A dashed line is planned. A solid line is connected. “Ready” is prepared, but no reading arrived yet.";
 
-/** Why a chapter has nothing to do now. */
-export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFor">): string {
+/**
+ * Why a chapter has nothing to do now. During a move, Nightscout can have the data, and nobody
+ * asked.
+ */
+export function waitText(
+  { status, waitsFor }: Pick<Chapter, "status" | "waitsFor">,
+  fromNightscout = false
+): string {
   if (status === "needs-answer") return "It needs an answer first.";
   const texts: Record<Chapter["waitsFor"][number], string> = {
     glucose: "It waits for a way to get this glucose into Nocturne.",
     "late-glucose": "It waits, because the glucose would then arrive late.",
-    insulin: "It waits, because Nocturne has no way to get this insulin yet.",
+    insulin: "It waits, because Nocturne may not get this insulin.",
     followers: "It waits, because a person or a screen can use only Nightscout for now.",
     alerts: "It waits, because an alert can come only from Nightscout for now.",
     "new-owner": "It waits for the new owner, who sets up the alerts first.",
   };
-  return waitsFor[0] ? texts[waitsFor[0]] : "Nocturne has no way to get this data yet.";
+  if (waitsFor[0]) return texts[waitsFor[0]];
+  return fromNightscout
+    ? "Nocturne can get this data only from Nightscout for now. If Nightscout does not have it, do not expect it in Nocturne. Keep Nightscout on."
+    : "Nocturne may not get this data, so do not expect it in Nocturne.";
 }
 
 /**
@@ -135,10 +152,10 @@ export function noAppText(
 ): string {
   const why =
     account === null
-      ? `Nobody checked yet that Nocturne can read the ${sensor}.`
+      ? `Nocturne may not get glucose from the ${sensor}.`
       : account.onPhone
         ? `Nocturne gets the readings of the ${sensor} only from an app on a phone. A receiver or a reader is not sufficient.`
-        : `Nobody checked yet that ${account.name} gets the readings of the ${sensor} without an app on a phone.`;
+        : `${account.name} may not get the readings of the ${sensor} without an app on a phone.`;
   if (fromNightscout)
     return `${why} Until there is another way, Nocturne can get glucose only from Nightscout.`;
   return [
@@ -208,8 +225,8 @@ export const phoneText = () =>
 /** For a sensor that no connector is known to read, when no other app sends its glucose. */
 export function noWayText(sensor: string, hasSite: boolean): string {
   return hasSite
-    ? `Nobody checked yet that Nocturne can read the ${sensor} directly. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor.`
-    : `Nobody checked yet that Nocturne can read the ${sensor} directly. You can set up a site now. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor.`;
+    ? `Nocturne may not get glucose from the ${sensor} directly. If no other app or account sends its glucose to Nocturne, do not expect glucose from this sensor.`
+    : `Nocturne may not get glucose from the ${sensor} directly. If no other app or account sends its glucose to Nocturne, do not expect glucose from this sensor. You can set up a site now.`;
 }
 
 /** The names of the products that have no brand. */

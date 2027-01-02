@@ -48,6 +48,8 @@ const listed = ({ access }: StepText) =>
 it("is a step for each app of the list, and each read step is for an app of the list", () => {
   expect(steps().map(({ id }) => id)).toEqual(expect.arrayContaining([...ids]));
   for (const { id, steps: kinds } of PRODUCTS) {
+    // The other site makes its token, so it has no box here.
+    if (id === "nocturneremote") continue;
     if ((kinds as readonly string[]).includes("create-read-token")) expect(ids).toContain(id);
   }
 });
@@ -141,19 +143,22 @@ describe.each([true, false])("when it is %s that the newest release knows the li
     }
   });
 
-  it("says of LoopFollow where the token goes, and to look at the glucose", () => {
+  it("says of LoopFollow where the token goes, in its first setup and later", () => {
     const enter = (id: TokenAppId) =>
       stepText({ id: "x", kind: "enter-site-in-app", product: id }, "followers", SELF);
     const text = enter("loopfollow");
     expect(said(text)).toContain("open Menu, then Settings, and select Nightscout");
     expect(said(text)).toContain("the token as Access Token");
-    expect(said(text)).toContain("asks only for the address, and not for the token");
-    expect(text.fixes[0]).toMatchObject({ problem: "LoopFollow shows no glucose" });
-    expect(text.fixes[0].fix).toContain("Copy the token to Access Token again");
+    expect(said(text)).toContain("as Site URL, and select Continue");
+    expect(said(text)).toContain("select “I have a token”, and enter the token");
     expect(said(text)).toContain("also when the token is missing");
     expect(said(text)).toContain("open Home, and make sure that it shows a glucose number");
-    expect(JSON.stringify(text)).not.toMatch(/revoke|one time|Create one for me|token is wrong"/);
+    expect(text.fixes.slice(0, 2).map(({ problem }) => problem)).toEqual([
+      "LoopFollow still says that the site needs a token",
+      "LoopFollow shows no glucose",
+    ]);
     expect(said(enter("sugarmate"))).not.toContain("also when the token");
+    expect(JSON.stringify(text)).not.toMatch(/revoke|one time|Create one for me/);
   });
 
   it("gives read access only", () => {
@@ -172,7 +177,7 @@ describe.each([true, false])("when it is %s that the newest release knows the li
     const text = unlisted();
     expect(text.picture).toBeUndefined();
     expect(listed(text)).toEqual([{ permission: "Blood glucose", level: "Read" }]);
-    expect(said(text)).toContain("could not confirm");
+    expect(said(text)).toContain("may need more");
   });
 });
 
