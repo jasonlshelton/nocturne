@@ -298,7 +298,8 @@ public interface IAlertRepository
 
     /// <summary>
     /// The deliveries of the given channel types still <c>pending</c> that were last handed to their channel
-    /// before <paramref name="handedOverBefore"/>, oldest first.
+    /// before <paramref name="handedOverBefore"/>, oldest first. Left out are those of an alert whose opening still owes its
+    /// send: nothing shows that their channel was given them.
     /// </summary>
     Task<IReadOnlyList<Guid>> GetUnreportedDeliveriesAsync(
         IReadOnlyCollection<ChannelType> channelTypes, DateTime handedOverBefore, CancellationToken ct);
@@ -377,8 +378,7 @@ public interface IAlertRepository
     /// died) that meets a scope begun since must not record it as silenced, nor drop it from the alarm.
     /// </para>
     /// </remarks>
-    /// <returns>Whether this call marked the instance.</returns>
-    Task<bool> MarkInstanceSuppressedAsync(Guid instanceId, string reason, CancellationToken ct);
+    Task<SuppressionMark> MarkInstanceSuppressedAsync(Guid instanceId, string reason, CancellationToken ct);
 
     /// <summary>
     /// Records a notice that version <paramref name="conditionVersion"/> of
@@ -548,3 +548,19 @@ public sealed record SendOwingFallback(
     string? FallbackReason,
     AlertRuleSeverity Severity,
     RuleScope Rule);
+
+/// <summary>What <see cref="IAlertRepository.MarkInstanceSuppressedAsync"/> did.</summary>
+public enum SuppressionMark
+{
+    /// <summary>The instance is marked now.</summary>
+    Marked,
+
+    /// <summary>Nothing: it was marked before, is gone, or has an answer from every channel of its latest send.</summary>
+    NotMarked,
+
+    /// <summary>
+    /// Nothing: its latest send has a delivery row with no answer. A process that stopped before it sent the row leaves the
+    /// same, so the send may have reached nobody and is not finished.
+    /// </summary>
+    SendUnanswered,
+}

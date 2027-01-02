@@ -259,9 +259,11 @@ internal sealed class AlertDeliveryService(
                 ChannelType = channel.ChannelType,
                 Destination = channel.Destination,
                 Status = "pending",
-                CreatedAt = timeProvider.GetUtcNow().UtcDateTime,
             };
             delivery.Payload = payloadJson;
+            // A row an earlier run left can be hours old, and how long a bot may take to report runs from this send.
+            delivery.CreatedAt = timeProvider.GetUtcNow().UtcDateTime;
+            delivery.DispatchedAt = null;
             delivery.AlertRuleChannelId = channel.Id;
             delivery.ViaRelay = states.Of(channel).Relayed;
             if (row is null)
