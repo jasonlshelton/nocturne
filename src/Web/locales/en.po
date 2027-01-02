@@ -72749,9 +72749,8 @@ msgstr "Stays on"
 msgid "Where you see it"
 msgstr "Where you see it"
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
-msgid "Nobody checked yet that Nocturne can read it directly."
-msgstr "Nobody checked yet that Nocturne can read it directly."
+#~ msgid "Nobody checked yet that Nocturne can read it directly."
+#~ msgstr "Nobody checked yet that Nocturne can read it directly."
 
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 msgid "A meter with test strips"
@@ -72820,9 +72819,8 @@ msgstr "On a computer"
 msgid "At home"
 msgstr "At home"
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
-msgid "The guide does not know a sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
-msgstr "The guide does not know a sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
+#~ msgid "The guide does not know a sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
+#~ msgstr "The guide does not know a sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
 
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 msgid "There is no answer with that name. You can continue without it, and the rest of the guide works."
@@ -73177,6 +73175,7 @@ msgid "This part is done. To stop for now, close this page. This browser keeps y
 msgstr "This part is done. To stop for now, close this page. This browser keeps your place."
 
 #: ../portal/src/lib/components/docs/setup-guide/ChapterDone.svelte
+#: ../portal/src/lib/components/docs/setup-guide/ChapterDone.svelte
 msgid "This part is done."
 msgstr "This part is done."
 
@@ -73228,10 +73227,8 @@ msgstr "Not done"
 msgid "{0}. You see: {1}"
 msgstr "{0}. You see: {1}"
 
-#. 0: chapterResult(chapter, reader)
-#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
-msgid "{0} You can stop here, or do the rest on another day."
-msgstr "{0} You can stop here, or do the rest on another day."
+#~ msgid "{0} You can stop here, or do the rest on another day."
+#~ msgstr "{0} You can stop here, or do the rest on another day."
 
 #. 0: alarmSources(reader)
 #: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
@@ -77273,9 +77270,8 @@ msgstr "The app that comes with the sensor"
 msgid "Only for this version of the sensor: {0}"
 msgstr "Only for this version of the sensor: {0}"
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
-msgid "Nobody checked yet that this app can read this sensor."
-msgstr "Nobody checked yet that this app can read this sensor."
+#~ msgid "Nobody checked yet that this app can read this sensor."
+#~ msgstr "Nobody checked yet that this app can read this sensor."
 
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 msgid "A glucose display that you buy"
@@ -77415,10 +77411,8 @@ msgstr "No other permission is set. Make sure that this is correct, and then sel
 msgid "Leave all other permissions at No access. Then select “Create token”."
 msgstr "Leave all other permissions at No access. Then select “Create token”."
 
-#. 0: name; 1: name
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "We could not confirm all that {0} reads, so this token gives only a small access. If data is missing in {1}, create a new token and set only that data to Read."
-msgstr "We could not confirm all that {0} reads, so this token gives only a small access. If data is missing in {1}, create a new token and set only that data to Read."
+#~ msgid "We could not confirm all that {0} reads, so this token gives only a small access. If data is missing in {1}, create a new token and set only that data to Read."
+#~ msgstr "We could not confirm all that {0} reads, so this token gives only a small access. If data is missing in {1}, create a new token and set only that data to Read."
 
 #. 0: name
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
@@ -77449,9 +77443,8 @@ msgstr "Nocturne says that a permission is above my own access"
 msgid "Ask the owner of the site to create this token."
 msgstr "Ask the owner of the site to create this token."
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Nobody checked yet that CareLink gets new data without an app on a phone."
-msgstr "Nobody checked yet that CareLink gets new data without an app on a phone."
+#~ msgid "Nobody checked yet that CareLink gets new data without an app on a phone."
+#~ msgstr "Nobody checked yet that CareLink gets new data without an app on a phone."
 
 #. 0: site
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
@@ -78126,20 +78119,16 @@ msgstr "An alert can fail when you sent the bot no message in the last 24 hours.
 msgid "Get alerts in more chat apps"
 msgstr "Get alerts in more chat apps"
 
-#. 0: sensor
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Nobody checked yet that Nocturne can read the {0}."
-msgstr "Nobody checked yet that Nocturne can read the {0}."
+#~ msgid "Nobody checked yet that Nocturne can read the {0}."
+#~ msgstr "Nobody checked yet that Nocturne can read the {0}."
 
 #. 0: sensor
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "Nocturne gets the readings of the {0} only from an app on a phone. A receiver or a reader is not sufficient."
 msgstr "Nocturne gets the readings of the {0} only from an app on a phone. A receiver or a reader is not sufficient."
 
-#. 0: account.name; 1: sensor
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Nobody checked yet that {0} gets the readings of the {1} without an app on a phone."
-msgstr "Nobody checked yet that {0} gets the readings of the {1} without an app on a phone."
+#~ msgid "Nobody checked yet that {0} gets the readings of the {1} without an app on a phone."
+#~ msgstr "Nobody checked yet that {0} gets the readings of the {1} without an app on a phone."
 
 #. 0: why
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
@@ -78158,15 +78147,11 @@ msgstr "Do not expect glucose from this sensor. You can enter single values by h
 msgid "No phone shows the readings now, and this plan can need the app of the sensor on a phone. Say first if an app reads the sensor."
 msgstr "No phone shows the readings now, and this plan can need the app of the sensor on a phone. Say first if an app reads the sensor."
 
-#. 0: sensor
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Nobody checked yet that Nocturne can read the {0} directly. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
-msgstr "Nobody checked yet that Nocturne can read the {0} directly. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
+#~ msgid "Nobody checked yet that Nocturne can read the {0} directly. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
+#~ msgstr "Nobody checked yet that Nocturne can read the {0} directly. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
 
-#. 0: sensor
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Nobody checked yet that Nocturne can read the {0} directly. You can set up a site now. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
-msgstr "Nobody checked yet that Nocturne can read the {0} directly. You can set up a site now. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
+#~ msgid "Nobody checked yet that Nocturne can read the {0} directly. You can set up a site now. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
+#~ msgstr "Nobody checked yet that Nocturne can read the {0} directly. You can set up a site now. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor."
 
 #: src/routes/(authenticated)/settings/connectors/[connector]/HomeAssistantSteps.svelte
 msgid "Set up Home Assistant"
@@ -79658,9 +79643,8 @@ msgstr "The apps and the phone do not match"
 msgid "The app and the phone do not match"
 msgstr "The app and the phone do not match"
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
-msgid "Nobody checked yet that this app can run this pump."
-msgstr "Nobody checked yet that this app can run this pump."
+#~ msgid "Nobody checked yet that this app can run this pump."
+#~ msgstr "Nobody checked yet that this app can run this pump."
 
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 msgid "Loop, Trio and AAPS run on a phone. If you use one of them, go back and select its phone. Then you can select the app in a later question."
@@ -79748,9 +79732,8 @@ msgstr "{0}, then Nocturne."
 msgid "After Nocturne: {0}."
 msgstr "After Nocturne: {0}."
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Only through Nightscout"
-msgstr "Only through Nightscout"
+#~ msgid "Only through Nightscout"
+#~ msgstr "Only through Nightscout"
 
 #~ msgid "No way to Nocturne yet"
 #~ msgstr "No way to Nocturne yet"
@@ -80075,9 +80058,8 @@ msgstr "The sign-in for the Oura account"
 msgid "This plan cannot make an alert for a low or a high glucose. The glucose alerts of Nocturne need the readings of a sensor."
 msgstr "This plan cannot make an alert for a low or a high glucose. The glucose alerts of Nocturne need the readings of a sensor."
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Nobody checked this yet"
-msgstr "Nobody checked this yet"
+#~ msgid "Nobody checked this yet"
+#~ msgstr "Nobody checked this yet"
 
 #. 0: name; 1: instead
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
@@ -80094,13 +80076,11 @@ msgstr "If CamAPS FX runs the pump now, select CamAPS FX at “What runs the pum
 msgid "To keep the old data, copy it before the service ends. In Connectors & apps of Nocturne, add {0} and use “Fill in missing history”."
 msgstr "To keep the old data, copy it before the service ends. In Connectors & apps of Nocturne, add {0} and use “Fill in missing history”."
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "It waits, because nobody checked yet that Nocturne can get this insulin."
-msgstr "It waits, because nobody checked yet that Nocturne can get this insulin."
+#~ msgid "It waits, because nobody checked yet that Nocturne can get this insulin."
+#~ msgstr "It waits, because nobody checked yet that Nocturne can get this insulin."
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Nobody checked yet that Nocturne can get this data."
-msgstr "Nobody checked yet that Nocturne can get this data."
+#~ msgid "Nobody checked yet that Nocturne can get this data."
+#~ msgstr "Nobody checked yet that Nocturne can get this data."
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "With both on, a dose or a meal can count two times."
@@ -80557,12 +80537,12 @@ msgstr "Nocturne offers to add the food to carbs that it already has. The food d
 msgid "Look at the page of {0} in Nocturne. Make sure that what you entered is correct. Then look again."
 msgstr "Look at the page of {0} in Nocturne. Make sure that what you entered is correct. Then look again."
 
-#. 0: names
+#. 0: names(waiting)
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "{0} needs an answer first."
 msgstr "{0} needs an answer first."
 
-#. 0: names
+#. 0: names(waiting)
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "{0} need an answer first."
 msgstr "{0} need an answer first."
@@ -80586,3 +80566,86 @@ msgstr "Failed to load the alert. Try again."
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "Load alert again"
 msgstr "Load alert again"
+
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "You can stop here, or do the rest on another day."
+msgstr "You can stop here, or do the rest on another day."
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "It is possible that this app cannot run this pump. Select it only if it runs the pump now."
+msgstr "It is possible that this app cannot run this pump. Select it only if it runs the pump now."
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Nocturne may not get glucose from it directly."
+msgstr "Nocturne may not get glucose from it directly."
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "It is possible that this app cannot read this sensor. Select it only if it shows the readings now."
+msgstr "It is possible that this app cannot read this sensor. Select it only if it shows the readings now."
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "The guide has no sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
+msgstr "The guide has no sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
+
+#. 0: name; 1: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "This token gives only a small access, and {0} may need more. If data is missing in {1}, create a new token and set only that data to Read."
+msgstr "This token gives only a small access, and {0} may need more. If data is missing in {1}, create a new token and set only that data to Read."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "CareLink may not get new data without an app on a phone. Connect CareLink as the plan says. If no data arrives, go on with another part of the plan."
+msgstr "CareLink may not get new data without an app on a phone. Connect CareLink as the plan says. If no data arrives, go on with another part of the plan."
+
+#. 0: names(notYet)
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne has no way for {0} yet. The other parts work without it."
+msgstr "Nocturne has no way for {0} yet. The other parts work without it."
+
+#. 0: names(notYet)
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne has no way for {0} yet. The other parts work without them."
+msgstr "Nocturne has no way for {0} yet. The other parts work without them."
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "You saw the first reading."
+msgstr "You saw the first reading."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Only if Nightscout has it"
+msgstr "Only if Nightscout has it"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne may not get its data"
+msgstr "Nocturne may not get its data"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "It waits, because Nocturne may not get this insulin."
+msgstr "It waits, because Nocturne may not get this insulin."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne can get this data only from Nightscout for now. If Nightscout does not have it, do not expect it in Nocturne. Keep Nightscout on."
+msgstr "Nocturne can get this data only from Nightscout for now. If Nightscout does not have it, do not expect it in Nocturne. Keep Nightscout on."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne may not get this data, so do not expect it in Nocturne."
+msgstr "Nocturne may not get this data, so do not expect it in Nocturne."
+
+#. 0: sensor
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne may not get glucose from the {0}."
+msgstr "Nocturne may not get glucose from the {0}."
+
+#. 0: account.name; 1: sensor
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "{0} may not get the readings of the {1} without an app on a phone."
+msgstr "{0} may not get the readings of the {1} without an app on a phone."
+
+#. 0: sensor
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne may not get glucose from the {0} directly. If no other app or account sends its glucose to Nocturne, do not expect glucose from this sensor."
+msgstr "Nocturne may not get glucose from the {0} directly. If no other app or account sends its glucose to Nocturne, do not expect glucose from this sensor."
+
+#. 0: sensor
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne may not get glucose from the {0} directly. If no other app or account sends its glucose to Nocturne, do not expect glucose from this sensor. You can set up a site now."
+msgstr "Nocturne may not get glucose from the {0} directly. If no other app or account sends its glucose to Nocturne, do not expect glucose from this sensor. You can set up a site now."
