@@ -80574,3 +80574,15 @@ msgstr "Needs an answer first"
 #: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
 msgid "After Nightscout is off"
 msgstr "After Nightscout is off"
+
+#: src/lib/components/alerts/ruleRefusal.svelte.ts
+msgid "This alert changed after you opened it. Load the alert again, then make sure that it has your changes."
+msgstr "This alert changed after you opened it. Load the alert again, then make sure that it has your changes."
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "Failed to load the alert. Try again."
+msgstr "Failed to load the alert. Try again."
+
+#: src/routes/(authenticated)/alerts/[id]/+page.svelte
+msgid "Load alert again"
+msgstr "Load alert again"
